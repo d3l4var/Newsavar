@@ -121,7 +121,7 @@ func main() {
 			if pu, err := url.Parse(proxyURL); err != nil {
 				log.Printf("telegram proxy url ignored: %v", err)
 			} else {
-				c.HTTP = &http.Client{Timeout: 40 * time.Second, Transport: &http.Transport{Proxy: http.ProxyURL(pu)}}
+				c.HTTP = &http.Client{Timeout: 90 * time.Second, Transport: &http.Transport{Proxy: http.ProxyURL(pu)}}
 			}
 		}
 		return c

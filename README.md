@@ -35,11 +35,50 @@ Database migrations are embedded into the Go binary and are applied automaticall
 
 ## Section scope
 
-The platform is scoped to the **war-politics** section and its subtree
-(war-politics, international, territorial, iran, middle-east, persian-gulf).
-Migration 017 removed all other sections and their content; the deployment is
-an empty, single-section template. To produce a copy for another section, see
-the notes in PROJECT_STATUS.md.
+The platform publishes three domains (حوزه), each with its own subcategories:
+
+| domain | slug | subcategories |
+|---|---|---|
+| کامپیوتر و فناوری | `tech` | `tech-ai`, `tech-hardware`, `tech-software`, `tech-dev`, `tech-devices`, `tech-security` |
+| سلامت و سبک زندگی | `health` | `health-nutrition`, `health-food-safety`, `health-cooking`, `health-fitness`, `health-medical`, `health-lifestyle` |
+| ابزارها و اکوسیستم‌های شغلی | `work` | `work-discovery`, `work-packages`, `work-management`, `work-automation`, `work-os`, `work-design`, `work-trends` |
+
+Migration 022 installs this tree; `TREE` in `web/static/site.js` mirrors it and
+must be updated together with any SQL change. Every article page and every
+Telegram post ends with the source name and the subcategory it belongs to.
+
+## Source registry
+
+Migration 023 installs the v2 specialist directory: **227 sources** across the
+19 subcategories. A source is stored for every directory entry but only
+**enabled** when a live RSS/Atom feed was verified (59 sources at the time of
+the reset). Feeds are discovered from the site's own
+`<link rel="alternate" type="application/rss+xml">` tag or from the endpoint
+recorded in the registry — never guessed — and accepted only when the body
+parses as RSS/Atom with at least one item. Sources without a verified feed stay
+`enabled=false` with `config->>'collector'` unset, so the scheduler never polls
+an unproven endpoint.
+
+To enable a source later: confirm the feed, then
+`UPDATE sources SET enabled=true, config = config || '{"feed_url":"...","collector":"rss"}' WHERE slug='...'`
+and insert a `collector_schedules` row (or let the next migration do it).
+
+## Admin API
+
+Every mutating `/api/v1` route (collector runs, content generate/approve,
+publish enqueue, admin delete/toggle/retry) requires the shared token from
+`ADMIN_TOKEN`, sent as `X-Admin-Token: <token>` or `Authorization: Bearer <token>`.
+The guard **fails closed**: with `ADMIN_TOKEN` unset every write returns 503.
+Public reads and the contact-form ticket endpoint stay anonymous. The admin UI
+(`/admin`) asks for the token once and stores it in `localStorage`.
+
+## Telegram transport
+
+Telegram is unreachable directly from the deployment network, so all Telegram
+traffic is routed through a SOCKS5 proxy configured with `TELEGRAM_PROXY_URL`
+(default `socks5://10.39.99.1:9150`, the host Tor with a Snowflake bridge).
+RSS, media and AI-provider traffic stay on the direct path. The Telegram client
+timeout is 90s to tolerate the proxy's throughput.
 
 ## Retention & maintenance
 
