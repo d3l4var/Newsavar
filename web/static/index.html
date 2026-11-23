@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="خبرآور — پوشش خودکار اخبار فناوری، سلامت و ابزارهای شغلی با هوش مصنوعی">
+<meta name="theme-color" content="#6B1D28">
+<meta property="og:title" content="خبرآور — فناوری، سلامت و اکوسیستم‌های شغلی">
+<meta property="og:description" content="هوش مصنوعی، سخت‌افزار، امنیت، تغذیه، تناسب اندام و ابزارهای حرفه‌ای — بازنویسی‌شده به فارسی.">
+<meta property="og:type" content="website">
+<title>خبرآور · فناوری، سلامت، ابزارهای شغلی</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='24' fill='%236B1D28'/><text x='50' y='72' font-size='62' text-anchor='middle' fill='%23FDFBF5' font-family='Tahoma'>خ</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@300;400;500;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/site.css">
+</head>
+<body>
+<div id="site-header"></div>
+
+<div class="ticker" id="ticker" aria-label="اخبار فوری">
+  <span class="ticker-label"><span class="dot"></span><span class="lbl-txt">اخبار فوری</span></span>
+  <div class="ticker-viewport"><ul id="ticker-list"></ul></div>
+</div>
+
+<section style="max-width:var(--maxw);margin:26px auto 0;padding:0 20px" aria-label="خبر اول">
+  <div id="leadWrap" class="hero">
+    <div class="spin" style="grid-column:1/-1"></div>
+  </div>
+</section>
+
+<main class="page">
+  <div class="sec-head" id="latest" style="margin-top:34px">
+    <span class="tick"></span><h2>آخرین اخبار</h2><span class="rule"></span>
+  </div>
+  <div id="feed" class="grid"></div>
+  <button id="loadMore" class="btn ghost" style="margin:24px auto;display:grid;place-items:center" onclick="window.loadMoreNews()">نمایش اخبار بیشتر ↓</button>
+
+  <div id="domainSections"></div>
+</main>
+
+  <section class="cta" style="max-width:var(--maxw);margin-inline:auto">
+  <div class="txt">
+    <h3>اخبار فناوری، سلامت و ابزارهای شغلی را در تلگرام دنبال کنید</h3>
+    <p>بازنویسی خودکار به فارسی و انتشار لحظه‌ای در کانال تلگرام.</p>
+    <div class="stats" id="ctaStats">
+      <span class="st"><b id="stPublished">—</b><small>خبر منتشرشده در تلگرام</small></span>
+      <span class="st"><b id="stArticles">—</b><small>خبر گردآوری‌شده</small></span>
+      <span class="st"><b id="stSources">—</b><small>منبع فعال خبری</small></span>
+    </div>
+  </div>
+  <a class="btn light" href="https://t.me/khabaravar_news" target="_blank" rel="noopener">
+    <svg viewBox="0 0 24 24" fill="currentColor" width="19" height="19" aria-hidden="true"><path d="M21.9 4.3c.3-1.1-.8-2-1.9-1.6L2.8 9.1c-1.1.4-1 1.9.1 2.2l4.4 1.3 1.7 5.4c.3 1 1.6 1.2 2.2.4l2.5-3 4.6 3.4c.9.6 2.1.2 2.4-.8l3.2-13.7z" fill="currentColor"/></svg>
+    عضویت در کانال تلگرام
+  </a>
+</section>
+
+<div id="site-footer"></div>
+<script src="/static/site.js"></script>
+<script>
+window.cachedAll = null;
+window.cachedOffset = 10;
+
+function card(a) {
+    var img = a.image_url
+      ? '<img src="' + App.esc(a.image_url) + '" alt="' + App.esc(a.title) + '" loading="lazy" decoding="async" >'
+      : '<div class="ph">📰</div>';
+    var src = a.source_name ? '<span class="src">' + App.esc(a.source_name) + '</span>' : '<span></span>';
+    return (
+      '<article class="card">' +
+        '<a class="thumb" href="/articles/' + a.id + '" tabindex="-1" aria-hidden="true">' + img + '</a>' +
+        '<div class="body">' +
+          '<div class="meta">' + src + '<span>' + App.fmtDateDay(a.published_at) + '</span></div>' +
+          '<h3><a href="/articles/' + a.id + '">' + App.esc(a.title) + '</a></h3>' +
+          '<a class="goto" href="/articles/' + a.id + '">مطالعه خبر ' + App.I.arrowL + '</a>' +
+        '</div>' +
+      '</article>'
+    );
+  }
+
+function renderFeedItems(items, containerId) {
+  var el = document.getElementById(containerId);
+  if (!el) return;
+  if (!items || !items.length) {
+    el.innerHTML = '<div class="empty" style="grid-column:1/-1"><div class="big">📰</div><small>خبری در این بخش یافت نشد.</small></div>';
+    return;
+  }
+  el.innerHTML = items.map(card).join("");
+}
+
+window.loadMoreNews = function() {
+  var btn = document.getElementById("loadMore");
+  btn.textContent = "در حال بارگذاری…";
+  btn.disabled = true;
+  App.fetchJSON("/api/v1/articles?limit=10&offset=" + window.cachedOffset)
+    .then(function(items) {
+      if (!items || !items.length) {
+        btn.textContent = "همهٔ خبرها بارگذاری شد";
+        btn.disabled = true;
+        return;
+      }
+      window.cachedOffset += items.length;
+      var el = document.getElementById("feed");
+      el.insertAdjacentHTML("beforeend", items.map(card).join(""));
+      btn.textContent = "نمایش اخبار بیشتر ↓";
+      btn.disabled = false;
+    })
+    .catch(function() {
+      btn.textContent = "خطا در بارگذاری — تلاش دوباره";
+      btn.disabled = false;
+    });
+};
+
+window.PageInit = function () {
+  var feed = document.getElementById("feed");
+  var leadWrap = document.getElementById("leadWrap");
+  var L = App.$, EL = App.esc;
+
+  function renderLead(a) {
+    var img = a.image_url
+      ? '<img src="' + EL(a.image_url) + '" alt="' + EL(a.title) + '">'
+      : '';
+    var src = a.source_name ? '<span>' + EL(a.source_name) + '</span><span class="sep-dot" style="width:4px;height:4px;border-radius:50%;background:rgba(247,239,221,.4);display:inline-block"></span>' : "";
+    leadWrap.innerHTML =
+      '<article class="lead">' +
+        img +
+        '<div class="shade"></div>' +
+        '<span class="live-tag chip live-ring" style="background:rgba(31,5,8,.55);backdrop-filter:blur(6px)"><span class="pulse-dot"></span>خبر اول</span>' +
+        '<div class="body">' +
+          '<h1><a href="/articles/' + a.id + '" style="color:inherit">' + EL(a.title) + '</a></h1>' +
+          '<p class="excerpt" id="leadExcerpt" style="display:none"></p>' +
+          '<div class="meta">' + src + '<span>' + App.fmtDateDay(a.published_at) + '</span></div>' +
+          '<a class="go" href="/articles/' + a.id + '">خواندن کامل خبر ' + App.I.arrowL + '</a>' +
+        '</div>' +
+      '</article>';
+  }
+
+  function fillExcerpt(d) {
+    var el = document.getElementById("leadExcerpt");
+    if (!el) return;
+    if (d) {
+      var body = (d.fa_body || d.body || "").replace(/\s+/g, " ").trim();
+      if (body) {
+        el.textContent = body.length > 260 ? body.slice(0, 260) + "…" : body;
+        el.style.display = "";
+        return;
+      }
+    }
+    el.style.display = "none";
+  }
+
+  function renderRail(items) {
+    var rail = '<aside class="rail" aria-label="سایر اخبار مهم">' +
+      '<div class="rail-head"><span class="tick" style="width:8px;height:8px"></span> بیشتر بخوانید</div>';
+    if (!items.length) {
+      rail += '<p class="empty" style="padding:20px 0">خبر دیگری موجود نیست.</p></aside>';
+      leadWrap.insertAdjacentHTML("beforeend", rail);
+      return;
+    }
+    rail += items.map(function (a, i) {
+      return '<a class="rail-item" href="/articles/' + a.id + '">' +
+        '<span class="n">' + App.faNum(i + 2) + '</span>' +
+        '<span class="t"><b>' + EL(a.title) + '</b><small>' + App.fmtDateDay(a.published_at) + '</small></span>' +
+        '</a>';
+    }).join("");
+    rail += "</aside>";
+    leadWrap.insertAdjacentHTML("beforeend", rail);
+  }
+
+  function renderStats() {
+    App.fetchJSON("/api/v1/system/info").then(function (info) {
+      document.getElementById("stPublished").textContent = App.faNum(info.published_total || 0);
+      document.getElementById("stArticles").textContent = App.faNum(info.articles_total || 0);
+      document.getElementById("stSources").textContent = App.faNum(info.sources_enabled || 0);
+    }).catch(function () {});
+  }
+
+  function load() {
+    leadWrap.innerHTML = '<div class="spin" style="grid-column:1/-1"></div>';
+    feed.innerHTML = "";
+    for (var i = 0; i < 6; i++) {
+      feed.insertAdjacentHTML("beforeend",
+        '<div class="skel skeleton"><div class="sk-img"></div><div class="sk-line"></div><div class="sk-line short"></div></div>');
+    }
+    App.fetchJSON("/api/v1/articles?limit=36")
+      .then(function (items) {
+        if (!items || !items.length) {
+          leadWrap.innerHTML = '<div class="lead-empty empty" style="grid-column:1/-1"><div class="big">📰</div>هنوز خبری ثبت نشده است.</div>';
+          renderFeedItems([], "feed");
+          return;
+        }
+        renderLead(items[0]);
+        renderRail(items.slice(1, 6));
+        /* Show first 12 items in the latest-news grid */
+        window.cachedAll = items;
+        renderFeedItems(items.slice(0, 12), "feed");
+        App.fetchJSON("/api/v1/articles/" + items[0].id)
+          .then(fillExcerpt)
+          .catch(function () { fillExcerpt(null); });
+        /* Domain sections: one block per top-level حوزه (tech / health / work),
+           each with the 8 latest articles from its whole subtree. */
+        var host = document.getElementById("domainSections");
+        if (host) {
+          host.innerHTML = (App.TREE || []).map(function (d) {
+            return '<div class="sec-head" style="margin-top:42px">' +
+              '<span class="tick"></span>' +
+              '<h2><a href="/category/' + d.slug + '" style="color:inherit;text-decoration:none">' + EL(d.label) + '</a></h2>' +
+              '<span class="rule"></span>' +
+              '<a class="more" href="/category/' + d.slug + '">همه ' + EL(d.label) + ' ‹</a>' +
+              '</div>' +
+              '<div class="grid" id="catfeed-' + d.slug + '"></div>';
+          }).join("");
+          (App.TREE || []).forEach(function (d) {
+            App.fetchJSON("/api/v1/articles?category=" + encodeURIComponent(d.slug) + "&limit=8")
+              .then(function (catItems) { renderFeedItems(catItems || [], "catfeed-" + d.slug); })
+              .catch(function () {});
+          });
+        }
+      })
+      .catch(function (e) {
+        leadWrap.innerHTML = '<div class="empty" style="grid-column:1/-1"><div class="big">⚠️</div>خطا در دریافت اخبار: ' + EL(e.message) +
+          '<br><button class="btn ghost" style="margin-top:14px" onclick="location.reload()">تلاش دوباره</button></div>';
+        feed.innerHTML = "";
+      });
+  }
+
+  renderStats();
+  load();
+};
+</script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+.env
+.env.*
+!.env.example
+bin/
+coverage.out
+coverage.html
+*.log
+.DS_Store
+var/

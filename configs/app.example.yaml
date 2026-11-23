@@ -1,0 +1,36 @@
+app:
+  env: development
+  http_addr: 0.0.0.0:8080
+  media_dir: ./var/media
+
+database:
+  # Prefer DATABASE_URL from environment in production.
+  max_conns: 10
+  min_conns: 1
+
+collector:
+  default_timeout: 15s
+  max_feed_bytes: 5242880
+  require_source_image: true
+
+content:
+  # Token budget guidance for content profiles. Keep it generous: Persian and
+  # Arabic text consumes more tokens than English, and a budget that is too small
+  # truncates the model's JSON output mid-object (the provider retries once with a
+  # doubled budget up to 4096 before failing).
+  default_max_tokens: 2000
+  telegram_caption_runes: 1024
+  deterministic_validation: true
+
+publisher:
+  poll_interval: 2s
+  lease: 2m
+  max_attempts: 5
+  max_backoff: 10m
+
+hermes:
+  enabled: true
+  # Hermes remains the intelligence/automation plane; PostgreSQL/Go own durable state.
+
+# Set only in local E2E tests to point at a Telegram API mock.
+# TELEGRAM_API_BASE_URL: http://127.0.0.1:9090

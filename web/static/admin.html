@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>مدیریت · خبرآور</title>
+<link rel="stylesheet" href="/static/site.css">
+<style>
+:root { --bg: #f8fafc; --card: #fff; --border: #e2e8f0; --text: #1e293b; --muted: #64748b; --accent: #7c3aed; --accent-bg: #f5f3ff; }
+body { font-family: system-ui,-apple-system,sans-serif; background: var(--bg); color: var(--text); margin: 0; }
+.topbar { background: var(--card); border-bottom: 1px solid var(--border); padding: 12px 4%; display: flex; justify-content: space-between; align-items: center; }
+.topbar h1 { font-size: 20px; margin: 0; }
+.topbar nav { display: flex; gap: 16px; }
+.topbar nav a { text-decoration: none; color: var(--muted); font-size: 14px; }
+.topbar nav a:hover { color: var(--accent); }
+.topbar nav a.active { color: var(--accent); font-weight: 600; }
+main { max-width: 1240px; margin: auto; padding: 24px 4%; }
+.card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 20px; margin-bottom: 16px; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit,minmax(160px,1fr)); gap: 12px; }
+.stat { text-align: center; }
+.stat .num { font-size: 28px; font-weight: 700; }
+.stat .label { font-size: 12px; color: var(--muted); margin-top: 4px; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th, td { padding: 10px 12px; text-align: right; border-bottom: 1px solid var(--border); }
+th { background: var(--accent-bg); font-weight: 600; }
+.pill { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+.pill.green { background: #dcfce7; color: #166534; }
+.pill.yellow { background: #fef9c3; color: #854d0e; }
+.pill.red { background: #fee2e2; color: #991b1b; }
+.pill.gray { background: #f1f5f9; color: #475569; }
+.btn { border: 0; background: var(--accent); color: #fff; padding: 8px 16px; border-radius: 8px; cursor: pointer; font-size: 13px; }
+.btn.sm { padding: 4px 10px; font-size: 12px; }
+.btn.ghost { background: transparent; color: var(--muted); border: 1px solid var(--border); }
+.btn.danger { background: #dc2626; }
+.tabs { display: flex; gap: 4px; margin-bottom: 16px; }
+.tab { padding: 8px 18px; border-radius: 8px 8px 0 0; cursor: pointer; background: transparent; border: 1px solid var(--border); border-bottom: 0; font-size: 14px; }
+.tab.active { background: var(--card); font-weight: 600; border-bottom: 2px solid var(--accent); }
+.empty { text-align: center; padding: 40px; color: var(--muted); }
+.actions { display: flex; gap: 6px; }
+.modal-overlay { display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.4); z-index: 100; justify-content: center; align-items: center; }
+.modal { background: var(--card); border-radius: 16px; padding: 28px; max-width: 500px; width: 90%; }
+.modal h2 { margin-top: 0; }
+#flash { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); z-index: 200; padding: 10px 24px; border-radius: 8px; font-size: 14px; display: none; }
+#flash.ok { background: #dcfce7; color: #166534; display: block; }
+#flash.err { background: #fee2e2; color: #991b1b; display: block; }
+@media (max-width: 700px) { .stats { grid-template-columns: 1fr 1fr; } table { font-size: 12px; } }
+</style>
+</head>
+<body>
+<div class="topbar">
+  <h1>📋 خبرآور · مدیریت</h1>
+  <nav>
+    <a href="/">بازگشت به سایت</a>
+  </nav>
+</div>
+<main id="app">
+  <div class="tabs" id="tabBar">
+    <div class="tab active" data-tab="dashboard">داشبورد</div>
+    <div class="tab" data-tab="articles">مقالات</div>
+    <div class="tab" data-tab="sources">منابع</div>
+    <div class="tab" data-tab="categories">دسته‌ها</div>
+    <div class="tab" data-tab="queue">صف انتشار</div>
+    <div class="tab" onclick="askToken()" title="تنظیم توکن مدیریت">🔑 کلید مدیریت</div>
+  </div>
+  <div id="tabContent"></div>
+</main>
+<div id="flash"></div>
+<div class="modal-overlay" id="modalOverlay"><div class="modal" id="modalContent"></div></div>
+
+<script>
+const S = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+/* Admin API requires the shared ADMIN_TOKEN. It is kept in localStorage and
+   sent as X-Admin-Token; a 401 asks for it once per page load. */
+const TOKEN_KEY = 'np_admin_token';
+const getToken = () => { try { return localStorage.getItem(TOKEN_KEY) || ''; } catch (e) { return ''; } };
+const setToken = (t) => { try { t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY); } catch (e) {} };
+let tokenPrompted = false;
+function askToken() {
+  const t = window.prompt('توکن مدیریت (ADMIN_TOKEN) را وارد کنید:', getToken());
+  if (t !== null) { setToken(t.trim()); location.reload(); }
+  tokenPrompted = true;
+}
+const API = async (path,opts) => {
+  opts = opts || {};
+  const headers = Object.assign({}, opts.headers || {});
+  const tok = getToken();
+  if (tok) headers['X-Admin-Token'] = tok;
+  const r = await fetch(path, Object.assign({}, opts, { headers }));
+  const j = await r.json().catch(()=>({}));
+  if (r.status === 401) {
+    if (!tokenPrompted) askToken();
+    throw new Error(j.error || 'توکن مدیریت نامعتبر است');
+  }
+  if (!r.ok) throw new Error(j.error||'HTTP '+r.status);
+  return j;
+};
+const flash = (msg, ok) => {
+  const f = document.getElementById('flash');
+  f.textContent = msg; f.className = ok ? 'ok' : 'err';
+  setTimeout(() => { f.style.display = 'none'; }, 3000);
+};
+const modal = (html) => {
+  document.getElementById('modalContent').innerHTML = html;
+  document.getElementById('modalOverlay').style.display = 'flex';
+};
+const closeModal = () => document.getElementById('modalOverlay').style.display = 'none';
+document.getElementById('modalOverlay').onclick = (e) => { if (e.target === e.currentTarget) closeModal(); };
+
+function pill(status) {
+  const m = { 'approved':'green','published':'green','completed':'green','pending':'yellow','ready':'yellow','generating':'yellow','processing':'yellow','collected':'gray','blocked':'red','failed':'red','disabled':'gray' };
+  return `<span class="pill ${m[status]||'gray'}">${status}</span>`;
+}
+
+async function showTab(name) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === name));
+  const el = document.getElementById('tabContent');
+  if (name === 'dashboard') await dashboard(el);
+  else if (name === 'articles') await articles(el);
+  else if (name === 'sources') await sources(el);
+  else if (name === 'categories') await categories(el);
+  else if (name === 'queue') await queue(el);
+}
+
+document.querySelectorAll('.tab').forEach(t => {
+  t.addEventListener('click', () => showTab(t.dataset.tab));
+});
+
+async function dashboard(el) {
+  const [sys, cats, articles] = await Promise.all([
+    API('/api/v1/system/info'),
+    API('/api/v1/categories'),
+    API('/api/v1/articles?limit=0')
+  ]);
+  const outputs = await API('/api/v1/queue/metrics').catch(()=>({}));
+  el.innerHTML = `<div class="stats">
+    <div class="stat card"><div class="num">${sys.articles_total??0}</div><div class="label">مقالات</div></div>
+    <div class="stat card"><div class="num">${sys.sources_enabled??0}</div><div class="label">منابع فعال</div></div>
+    <div class="stat card"><div class="num">${sys.published_total??0}</div><div class="label">منتشر شده</div></div>
+    <div class="stat card"><div class="num">${outputs.ready??0}</div><div class="label">آماده انتشار</div></div>
+    <div class="stat card"><div class="num">${outputs.failed??0}</div><div class="label">خطا</div></div>
+    <div class="stat card"><div class="num">${cats.length}</div><div class="label">دسته‌ها</div></div>
+  </div>
+  <div class="card">
+    <h3>وضعیت سرویس</h3>
+    <p>وضعیت: <strong>${sys.status||'running'}</strong> | مقالات کل: ${sys.articles_total??0} | منابع: ${sys.sources_enabled??0} فعال</p>
+    <p><small>مدیریت نگهداشت خودکار: هر ۱ ساعت — سقف ۳۰۰ مقاله به ازای هر منبع</small></p>
+  </div>`;
+}
+
+async function articles(el) {
+  const data = await API('/api/v1/articles?limit=100');
+  if (!data.length) { el.innerHTML = '<div class="card empty">هنوز مقاله‌ای جمع‌آوری نشده است.</div>'; return; }
+  el.innerHTML = `<div class="card"><table><thead><tr><th>#</th><th>عنوان</th><th>منبع</th><th>تاریخ</th><th>عملیات</th></tr></thead><tbody>
+    ${data.map(a => `<tr>
+      <td>${a.id}</td>
+      <td><a href="/articles/${a.id}" target="_blank">${S(a.title||a.url)}</a></td>
+      <td>${S(a.source_name||'')}</td>
+      <td>${a.published_at ? new Date(a.published_at).toLocaleDateString('fa-IR') : '—'}</td>
+      <td class="actions">
+        <button class="btn sm ghost" onclick="deleteArticle(${a.id})">🗑️</button>
+      </td>
+    </tr>`).join('')}
+  </tbody></table></div>`;
+}
+
+async function deleteArticle(id) {
+  if (!confirm('حذف مقاله #'+id+'؟')) return;
+  try { await API('/api/v1/admin/articles/'+id, {method:'DELETE'}); flash('مقاله #'+id+' حذف شد', true); articles(document.getElementById('tabContent')); }
+  catch(e) { flash(e.message, false); }
+}
+
+async function sources(el) {
+  const data = await API('/api/v1/sources');
+  el.innerHTML = `<div class="card"><table><thead><tr><th>نام</th><th>دسته</th><th>وضعیت</th><th>نوع</th><th>عملیات</th></tr></thead><tbody>
+    ${data.map(s => `<tr>
+      <td><strong>${S(s.name)}</strong><br><code style="font-size:11px">${S(s.slug)}</code></td>
+      <td>${S(s.category||'—')}</td>
+      <td>${s.enabled ? pill('completed') : pill('disabled')}</td>
+      <td>${s.kind}</td>
+      <td class="actions">
+        <button class="btn sm ghost" onclick="toggleSource(${s.id},${s.enabled})">${s.enabled?'⏸️':'▶️'}</button>
+        <button class="btn sm ghost" onclick="runSource('${S(s.slug)}')">▶️ اجرا</button>
+      </td>
+    </tr>`).join('')}
+  </tbody></table></div>`;
+}
+
+async function toggleSource(id, current) {
+  try { const r = await API('/api/v1/admin/sources/'+id+'/toggle', {method:'POST'}); flash(r.enabled?'فعال شد':'غیرفعال شد', true); sources(document.getElementById('tabContent')); }
+  catch(e) { flash(e.message, false); }
+}
+
+async function runSource(slug) {
+  try { const r = await API('/api/v1/collectors/'+slug+'/run', {method:'POST'}); flash(`اجرا شد: ${r.itemsStored||0} جدید`, true); }
+  catch(e) { flash(e.message, false); }
+}
+
+async function categories(el) {
+  const data = await API('/api/v1/categories');
+  function renderTree(nodes, depth) {
+    return nodes.map(n => `<tr><td style="padding-right:${depth*20+12}px"><strong>${S(n.label)}</strong>${n.desc?'<br><small style="color:#64748b">'+S(n.desc)+'</small>':''}</td><td><code>${S(n.slug)}</code></td><td>${n.icon||'—'}</td><td>${(n.children||[]).length}</td></tr>
+      ${(n.children||[]).length ? renderTree(n.children, depth+1) : ''}`).join('');
+  }
+  el.innerHTML = `<div class="card"><table><thead><tr><th>دسته</th><th>شناسه</th><th>آیکون</th><th>زیردسته</th></tr></thead><tbody>
+    ${renderTree(data, 0)}
+  </tbody></table></div>`;
+}
+
+async function queue(el) {
+  const data = await API('/api/v1/queue/metrics');
+  el.innerHTML = `<div class="stats">
+    <div class="stat card"><div class="num">${data.ready||0}</div><div class="label">آماده</div></div>
+    <div class="stat card"><div class="num">${data.processing||0}</div><div class="label">در حال پردازش</div></div>
+    <div class="stat card"><div class="num">${data.retry_wait||0}</div><div class="label">Retry</div></div>
+    <div class="stat card"><div class="num">${data.failed||0}</div><div class="label">خطا</div></div>
+    <div class="stat card"><div class="num">${data.published||0}</div><div class="label">منتشر شده</div></div>
+  </div>
+  <div class="card"><h3>مدیریت صف</h3>
+    <p>صف انتشار توسط worker خودکار مدیریت می‌شود. برای بازنشانی کارهای خطاخورده:</p>
+    <button class="btn" onclick="retryFailed()">بازنشانی خطاها</button>
+  </div>`;
+}
+
+async function retryFailed() {
+  try { const r = await API('/api/v1/admin/queue/retry', {method:'POST'}); flash(r.reset+' کار بازنشانی شد', true); queue(document.getElementById('tabContent')); }
+  catch(e) { flash(e.message, false); }
+}
+
+showTab('dashboard');
+</script>
+</body>
+</html>

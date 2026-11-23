@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="تماس با خبرآور — ثبت پیام و گزارش مشکل">
+<meta name="theme-color" content="#6B1D28">
+<title>تماس با ما · خبرآور</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='24' fill='%236B1D28'/><text x='50' y='72' font-size='62' text-anchor='middle' fill='%23FDFBF5' font-family='Tahoma'>خ</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@300;400;500;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/site.css">
+</head>
+<body>
+<div id="site-header"></div>
+
+<main class="page">
+  <nav class="breadcrumb" aria-label="مسیر"><a href="/">خانه</a><span class="sep">‹</span><span class="here">تماس با ما</span></nav>
+  <div class="page-head">
+    <h2>تماس با ما</h2>
+    <p>پیام یا گزارش مشکل خود را ثبت کنید؛ پاسخ‌گویی از طریق همین سامانه و کانال تلگرام انجام می‌شود.</p>
+  </div>
+
+  <div class="form-card">
+    <form id="contactForm">
+      <label for="subject">موضوع</label>
+      <input id="subject" name="subject" required maxlength="120" placeholder="مثلاً: گزارش مشکل در نمایش اخبار">
+      <label for="body">متن پیام</label>
+      <textarea id="body" name="body" required maxlength="4000" placeholder="پیام خود را بنویسید..."></textarea>
+      <button class="btn" type="submit" id="sendBtn">ارسال پیام</button>
+      <p class="form-note" style="margin-top:10px">پیام شما به‌عنوان تیکت پشتیبانی ثبت و بررسی می‌شود.</p>
+    </form>
+  </div>
+
+  <div class="contact-meta">
+    <a class="cm" href="https://t.me/delavar_news" target="_blank" rel="noopener">
+      <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21.9 4.3c.3-1.1-.8-2-1.9-1.6L2.8 9.1c-1.1.4-1 1.9.1 2.2l4.4 1.3 1.7 5.4c.3 1 1.6 1.2 2.2.4l2.5-3 4.6 3.4c.9.6 2.1.2 2.4-.8l3.2-13.7z"/></svg>
+      <span><b>کانال تلگرام</b><small>اخبار و اطلاع‌رسانی فوری</small></span>
+    </a>
+    <a class="cm" href="/category/war-politics">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 19V9M10 19V5M16 19v-7M21.5 19H2.5"/></svg>
+      <span><b>دسته‌های خبری</b><small>جنگ و سیاست، بین‌الملل، ایران و خاورمیانه</small></span>
+    </a>
+    <a class="cm" href="/feed.xml">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 19a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z"/><path d="M4 11a9 9 0 0 1 9 9M4 4a16 16 0 0 1 16 16"/></svg>
+      <span><b>فید خبری</b><small>اشتراک در اخبار با RSS</small></span>
+    </a>
+  </div>
+</main>
+
+<div id="site-footer"></div>
+<script src="/static/site.js"></script>
+<script>
+window.PageInit = function () {
+  var form = document.getElementById("contactForm");
+  var btn = document.getElementById("sendBtn");
+  form.addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var subject = document.getElementById("subject").value.trim();
+    var body = document.getElementById("body").value.trim();
+    if (!subject || !body) { App.toast("لطفاً موضوع و متن پیام را وارد کنید.", "err"); return; }
+    btn.disabled = true;
+    btn.textContent = "در حال ارسال...";
+    App.fetchJSON("/api/v1/support/tickets", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ subject: subject, body: body }),
+    })
+      .then(function () {
+        App.toast("پیام شما با موفقیت ثبت شد. سپاس!");
+        form.reset();
+      })
+      .catch(function (e) {
+        App.toast("ثبت پیام ناموفق بود: " + e.message, "err");
+      })
+      .finally(function () {
+        btn.disabled = false;
+        btn.textContent = "ارسال پیام";
+      });
+  });
+};
+</script>
+</body>
+</html>

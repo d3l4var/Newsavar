@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="خبرآور — اخبار منطقه‌ای بر اساس دسته‌بندی: اجتماعی، اقتصادی، فرهنگی و گردشگری — مازندران، تهران، کیش"
+<meta name="theme-color" content="#6B1D28">
+<meta property="og:type" content="website">
+<title>دسته‌بندی منطقه‌ای · خبرآور</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='24' fill='%236B1D28'/><text x='50' y='72' font-size='62' text-anchor='middle' fill='%23FDFBF5' font-family='Tahoma'>خ</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@300;400;500;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/site.css">
+</head>
+<body>
+<div id="site-header"></div>
+
+<main class="page">
+  <nav class="breadcrumb" aria-label="مسیر"><a href="/">خانه</a><span class="sep">‹</span><span class="here" id="bcHere">دسته</span></nav>
+  <div class="page-head" id="catHead">
+    <h2 id="catTitle">…</h2>
+    <p id="catDesc"></p>
+  </div>
+
+  <div class="sec-head" id="kidsHead" style="display:none;margin-top:4px"><span class="tick"></span><h2>زیردسته‌ها</h2><span class="rule"></span></div>
+  <div id="catKids" class="cat-kids"></div>
+
+  <div class="sec-head" id="srcHead" style="margin-top:26px"><span class="tick"></span><h2>منابع این دسته</h2><span class="rule"></span></div>
+  <div id="catSources" class="cat-sources"></div>
+
+  <div class="sec-head"><span class="tick"></span><h2>آخرین اخبار</h2><span class="rule"></span></div>
+  <div id="feed" class="grid"><div class="spin" style="grid-column:1/-1"></div></div>
+</main>
+
+<div id="site-footer"></div>
+<script src="/static/site.js"></script>
+<script>
+window.PageInit = function () {
+  var EL = App.esc, L = App.$;
+
+  /* ---------- resolve category from the URL ---------- */
+  var slug = (location.pathname.match(/^\/category\/([a-z0-9-]+)/) || [])[1] || "";
+  var cat = null;
+  (App.CATEGORIES || []).forEach(function (c) { if (c.slug === slug) cat = c; });
+
+  function card(a) {
+    var img = a.image_url
+      ? '<img src="' + EL(a.image_url) + '" alt="' + EL(a.title) + '" loading="lazy" decoding="async" onerror="this.outerHTML=\'<div class=&quot;ph&quot;>📰</div>\'">'
+      : '<div class="ph">📰</div>';
+    var src = a.source_name ? '<span class="src">' + EL(a.source_name) + '</span>' : '<span></span>';
+    return (
+      '<article class="card">' +
+        '<a class="thumb" href="/articles/' + a.id + '" tabindex="-1" aria-hidden="true">' + img + '</a>' +
+        '<div class="body">' +
+          '<div class="meta">' + src + '<span>' + App.fmtDateDay(a.published_at) + '</span></div>' +
+          '<h3><a href="/articles/' + a.id + '">' + EL(a.title) + '</a></h3>' +
+          '<a class="goto" href="/articles/' + a.id + '">مطالعه خبر ' + App.I.arrowL + '</a>' +
+        '</div>' +
+      '</article>'
+    );
+  }
+
+  /* ---------- breadcrumb: خانه (ثابت در HTML) ‹ والد ‹ … ‹ این دسته ---------- */
+  function renderCrumbs() {
+    var chain = [cat.slug];
+    var p = App.PARENT[cat.slug];
+    while (p) { chain.unshift(p); p = App.PARENT[p]; }
+    var html = "";
+    chain.forEach(function (s, idx) {
+      var n = null;
+      (App.CATEGORIES || []).forEach(function (c) { if (c.slug === s) n = c; });
+      if (!n) return;
+      /* جداکنندهٔ اول از HTML ثابت می‌آید؛ بقیه اینجا */
+      if (idx > 0) html += '<span class="sep">‹</span>';
+      html += (s === cat.slug
+          ? '<span class="here">' + EL(n.label) + '</span>'
+          : '<a href="' + n.href + '">' + EL(n.label) + '</a>');
+    });
+    L("#bcHere").outerHTML = html;
+  }
+
+  /* ---------- direct children as cards (counts from the API tree) ---------- */
+  function renderKids(nodes) {
+    var kids = (nodes && nodes.length) ? nodes : (App.CHILDREN[cat.slug] || []);
+    var head = L("#kidsHead"), el = L("#catKids");
+    if (!kids.length) { head.style.display = "none"; el.innerHTML = ""; return; }
+    head.style.display = "";
+    el.innerHTML = kids.map(function (k) {
+      var n = typeof k.count === "number" ? k.count : null;
+      var sub = n !== null
+        ? App.faNum(n) + " خبر"
+        : (k.children && k.children.length ? App.faNum(k.children.length) + " زیردسته" : "دسته تخصصی");
+      return '<a class="cat-kid" href="/category/' + EL(k.slug) + '"><b>' + EL(k.label) + '</b>' +
+        '<small>' + sub + '</small></a>';
+    }).join("");
+  }
+
+  /* ---------- sources bound to this category or any of its subcategories ---------- */
+  function renderSources(nodes) {
+    var scope = {};
+    scope[slug] = true;
+    (function walk(list) {
+      (list || []).forEach(function (k) { scope[k.slug] = true; walk(k.children); });
+    })(nodes || App.CHILDREN[cat.slug] || []);
+    App.fetchJSON("/api/v1/sources").then(function (list) {
+      var mine = (list || []).filter(function (s) { return s.enabled && scope[s.category]; });
+      var head = L("#srcHead"), el = L("#catSources");
+      if (!mine.length) { head.style.display = "none"; el.innerHTML = ""; return; }
+      head.style.display = "";
+      el.innerHTML = mine.map(function (s) {
+        return '<span class="src-chip">' + EL(s.name) + "</span>";
+      }).join("");
+    }).catch(function () {});
+  }
+
+  function renderFeed(items) {
+    var el = L("#feed");
+    if (!items || !items.length) {
+      el.innerHTML = '<div class="empty" style="grid-column:1/-1"><div class="big">📰</div>هنوز خبری در این دسته ثبت نشده است.<br><small>به‌محض گردآوری نخستین اخبار، اینجا نمایش داده می‌شوند.</small></div>';
+      return;
+    }
+    el.innerHTML = items.map(card).join("");
+  }
+
+  /* ---------- unknown category ---------- */
+  if (!cat) {
+    document.title = "دسته نامعتبر · " + App.SITE_NAME;
+    L("#catTitle").textContent = "دسته‌ای یافت نشد";
+    L("#catDesc").textContent = "این دسته وجود ندارد یا آدرس آن نادرست است. از منوی بالا یکی از دسته‌ها را انتخاب کنید.";
+    L("#bcHere").textContent = "نامعتبر";
+    L("#kidsHead").style.display = "none";
+    L("#srcHead").style.display = "none";
+    L("#catSources").innerHTML = "";
+    renderFeed([]);
+    return;
+  }
+
+  document.title = cat.label + " · " + App.SITE_NAME;
+  L("#catTitle").textContent = cat.label;
+  L("#catDesc").textContent = cat.desc;
+  renderCrumbs();
+  /* The API tree carries live article counts per subtree; fall back to the
+     static TREE in site.js when the call fails. */
+  App.fetchJSON("/api/v1/categories").then(function (roots) {
+    var node = null;
+    (function walk(list) {
+      (list || []).forEach(function (n) { if (n.slug === slug) node = n; walk(n.children); });
+    })(roots);
+    var kids = node ? node.children : null;
+    if (node && typeof node.count === "number" && node.count > 0) {
+      L("#catDesc").textContent = cat.desc + " · " + App.faNum(node.count) + " خبر";
+    }
+    renderKids(kids);
+    renderSources(kids);
+  }).catch(function () { renderKids(); renderSources(); });
+  App.fetchJSON("/api/v1/articles?category=" + encodeURIComponent(slug) + "&limit=30")
+    .then(renderFeed)
+    .catch(function (e) {
+      L("#feed").innerHTML = '<div class="empty" style="grid-column:1/-1"><div class="big">⚠️</div>خطا در دریافت اخبار: ' + EL(e.message) +
+        '<br><button class="btn ghost" style="margin-top:14px" onclick="location.reload()">تلاش دوباره</button></div>';
+    });
+};
+</script>
+</body>
+</html>

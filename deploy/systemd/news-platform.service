@@ -1,0 +1,22 @@
+[Unit]
+Description=News Platform
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=news
+Group=news
+WorkingDirectory=/opt/news-platform
+EnvironmentFile=/opt/news-platform/.env
+ExecStart=/opt/news-platform/news-platform
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/news-platform/var
+
+[Install]
+WantedBy=multi-user.target
