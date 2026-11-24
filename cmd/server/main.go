@@ -73,12 +73,13 @@ func main() {
 			}
 			c, e := rss.New(rss.Config{Name: slug, FeedURL: feed, AllowPageImageFallback: true})
 			if e != nil {
-				rows.Close()
-				log.Fatalf("rss collector %s: %v", slug, e)
+				// One unreachable or DNS-poisoned feed must never take the whole
+				// platform down (ADR-003): skip the source, keep the rest running.
+				log.Printf("rss collector %s skipped: %v", slug, e)
+				continue
 			}
 			if e = registry.Register(c); e != nil {
-				rows.Close()
-				log.Fatal(e)
+				log.Printf("rss collector %s not registered: %v", slug, e)
 			}
 		}
 		rows.Close()
@@ -94,10 +95,9 @@ func main() {
 		} else {
 			c, e := rss.New(rss.Config{Name: name, FeedURL: feed, AllowPageImageFallback: true})
 			if e != nil {
-				log.Fatalf("rss collector: %v", e)
-			}
-			if e = registry.Register(c); e != nil {
-				log.Fatal(e)
+				log.Printf("rss collector %s skipped: %v", name, e)
+			} else if e = registry.Register(c); e != nil {
+				log.Printf("rss collector %s not registered: %v", name, e)
 			}
 		}
 	}

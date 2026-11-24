@@ -68,8 +68,8 @@ func (s WorkflowService) Generate(ctx context.Context, articleID, profileID int6
 	}
 	// Persian-only gate: unpublishable English (or mixed) rewrites are dropped
 	// before they can reach the site or any Telegram channel; the driver retries
-	// the article later. This is what keeps every page in Persian. The three
-	// institutional views must be Persian too — they render on the site.
+	// the article later. This is what keeps every page in Persian. Legacy view
+	// fields are still checked when a profile happens to fill them.
 	if !gen.Valid() || !domain.IsPersianText(gen.Title) || !domain.IsPersianText(gen.Body) {
 		return 0, fmt.Errorf("%w: title and body must be Persian", domain.ErrNotPersian)
 	}

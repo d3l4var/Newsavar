@@ -82,29 +82,6 @@ window.PageInit = function () {
       "برای مشاهده متن کامل و اصلی، از پیوند «مشاهده اصل خبر» استفاده کنید.</p></footer>";
   }
 
-  function insightsHtml(a) {
-    var out = "";
-    if (a.fa_political_view) {
-      out += '<section class="insight head" aria-label="از نگاه سیاسی">' +
-        '<div class="ins-head">' + App.I.flag + " از نگاه سیاسی</div>" +
-        '<div class="ins-sub">تحلیل ابعاد سیاسی، بازیگران و توازن قدرت</div>' +
-        "<p>" + App.esc(a.fa_political_view) + "</p></section>";
-    }
-    if (a.fa_military_view) {
-      out += '<section class="insight crit" aria-label="از نگاه نظامی">' +
-        '<div class="ins-head">' + App.I.bolt + " از نگاه نظامی</div>" +
-        '<div class="ins-sub">تحلیل ابعاد امنیتی، دفاعی و بازدارندگی</div>' +
-        "<p>" + App.esc(a.fa_military_view) + "</p></section>";
-    }
-    if (a.fa_economic_view) {
-      out += '<section class="insight crit" aria-label="از نگاه اقتصادی">' +
-        '<div class="ins-head">' + App.I.chart + " از نگاه اقتصادی</div>" +
-        '<div class="ins-sub">تحلیل آثار اقتصادی، تحریم و بازار</div>' +
-        "<p>" + App.esc(a.fa_economic_view) + "</p></section>";
-    }
-    return out;
-  }
-
   App.fetchJSON("/api/v1/articles/" + id)
     .then(function (a) {
       var ready = !!a.ready;
@@ -161,7 +138,6 @@ window.PageInit = function () {
         '<div class="notice">' + App.I.info +
           "<span>این خبر به‌صورت خودکار از منبع اصلی گردآوری و با هوش مصنوعی به فارسی بازنویسی شده است. ممکن است در بازنویسی خودکار، کاستی‌هایی وجود داشته باشد.</span></div>" +
         '<div class="content">' + paragraphize(a.fa_body) + "</div>" +
-        insightsHtml(a) +
         attributionHtml(a) +
         '<div class="acts">' +
           '<a class="btn ghost" href="/">' + App.I.arrowL + " بازگشت به فهرست اخبار</a>" +

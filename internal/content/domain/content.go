@@ -16,11 +16,14 @@ var ErrNotPersian = errors.New("generated content is not Persian")
 // Generation is the full structured output of one content generation:
 // the Persian rewrite (title/body) plus the two interpretive sections.
 type Generation struct {
-	Title         string
-	Body          string
-	PoliticalView string // از نگاه سیاسی (تحلیل سیاست، بازیگران، توازن قدرت)
-	MilitaryView  string // از نگاه نظامی (تحلیل امنیتی، دفاعی، بازدارندگی)
-	EconomicView  string // از نگاه اقتصادی (تحلیل آثار اقتصادی، تحریم، بازار)
+	Title string
+	Body  string
+	// Deprecated: the three institutional views are retired (migration 025).
+	// They stay in the struct so stored rows and the API contract remain
+	// readable, but no profile asks for them and the site no longer renders them.
+	PoliticalView string
+	MilitaryView  string
+	EconomicView  string
 }
 
 func (g Generation) Valid() bool {

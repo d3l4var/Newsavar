@@ -101,3 +101,25 @@ func TestGenerateStopsAfterOneRetry(t *testing.T) {
 		t.Fatalf("expected 2 calls (initial + one retry), got %d", calls)
 	}
 }
+
+// TestOpenAICompatibleAcceptsTitleBodyOnly pins the post-025 contract: the
+// editorial prompt asks for exactly {title, body} and the retired view keys may
+// be absent without failing the parse.
+func TestOpenAICompatibleAcceptsTitleBodyOnly(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("content-type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"{\"title\":\"تیتر\",\"body\":\"متن خبر\"}"}}]}`))
+	}))
+	defer ts.Close()
+	p := NewOpenAICompatible(ts.URL, "key", "model")
+	gen, err := p.Generate(context.Background(), "system", "user", 100)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if gen.Title != "تیتر" || gen.Body != "متن خبر" {
+		t.Fatalf("unexpected output %+v", gen)
+	}
+	if gen.PoliticalView != "" || gen.MilitaryView != "" || gen.EconomicView != "" {
+		t.Fatalf("retired views must stay empty: %+v", gen)
+	}
+}
