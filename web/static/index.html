@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="description" content="خبرآور — پوشش خودکار اخبار فناوری، سلامت و ابزارهای شغلی با هوش مصنوعی">
-<meta name="theme-color" content="#6B1D28">
+<meta name="theme-color" content="#1D3A6B">
 <meta property="og:title" content="خبرآور — فناوری، سلامت و اکوسیستم‌های شغلی">
 <meta property="og:description" content="هوش مصنوعی، سخت‌افزار، امنیت، تغذیه، تناسب اندام و ابزارهای حرفه‌ای — بازنویسی‌شده به فارسی.">
 <meta property="og:type" content="website">
 <title>خبرآور · فناوری، سلامت، ابزارهای شغلی</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='24' fill='%236B1D28'/><text x='50' y='72' font-size='62' text-anchor='middle' fill='%23FDFBF5' font-family='Tahoma'>خ</text></svg>">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='24' fill='%231D3A6B'/><text x='50' y='72' font-size='62' text-anchor='middle' fill='%23FDFBF5' font-family='Tahoma'>خ</text></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@300;400;500;700;800;900&display=swap" rel="stylesheet">
@@ -120,12 +120,12 @@ window.PageInit = function () {
     var img = a.image_url
       ? '<img src="' + EL(a.image_url) + '" alt="' + EL(a.title) + '">'
       : '';
-    var src = a.source_name ? '<span>' + EL(a.source_name) + '</span><span class="sep-dot" style="width:4px;height:4px;border-radius:50%;background:rgba(247,239,221,.4);display:inline-block"></span>' : "";
+    var src = a.source_name ? '<span>' + EL(a.source_name) + '</span><span class="sep-dot" style="width:4px;height:4px;border-radius:50%;background:rgba(239,243,247,.4);display:inline-block"></span>' : "";
     leadWrap.innerHTML =
       '<article class="lead">' +
         img +
         '<div class="shade"></div>' +
-        '<span class="live-tag chip live-ring" style="background:rgba(31,5,8,.55);backdrop-filter:blur(6px)"><span class="pulse-dot"></span>خبر اول</span>' +
+        '<span class="live-tag chip live-ring" style="background:rgba(5,11,31,.55);backdrop-filter:blur(6px)"><span class="pulse-dot"></span>خبر اول</span>' +
         '<div class="body">' +
           '<h1><a href="/articles/' + a.id + '" style="color:inherit">' + EL(a.title) + '</a></h1>' +
           '<p class="excerpt" id="leadExcerpt" style="display:none"></p>' +
