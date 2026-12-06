@@ -21,12 +21,18 @@ func (r Repository) Upsert(ctx context.Context, articleID int64, image mediadoma
 }
 
 func (r Repository) SaveRemote(ctx context.Context, image mediadomain.SourceImage) (mediadomain.SourceImage, error) {
-	path, _, digest, err := r.Storage.SaveRemote(ctx, image.URL, image.MIMEType, image.SHA256)
+	saved, err := r.Storage.SaveRemote(ctx, image.URL, image.MIMEType, image.SHA256)
 	if err != nil {
 		return image, fmt.Errorf("persist source image: %w", err)
 	}
-	image.LocalPath = path
-	image.SHA256 = digest
+	// Take every attribute from what was actually written: an oversized image is
+	// cropped/scaled and re-encoded, so the validator's original dimensions and
+	// digest no longer describe the file on disk.
+	image.LocalPath = saved.Path
+	image.SHA256 = saved.Digest
+	image.Width = saved.Width
+	image.Height = saved.Height
+	image.MIMEType = saved.MIMEType
 	image.Valid = true
 	return image, nil
 }

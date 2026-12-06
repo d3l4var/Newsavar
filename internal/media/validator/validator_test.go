@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
-	"errors"
 	"image"
 	"image/png"
 	"net/http"
@@ -49,28 +48,36 @@ func oversizedPNG(t *testing.T, w, h int) []byte {
 	return buf.Bytes()
 }
 
-func TestValidateRemoteRejectsTelegramOversizedImage(t *testing.T) {
+func TestValidateRemoteAcceptsTelegramOversizedImage(t *testing.T) {
 	data := oversizedPNG(t, 9000, 2000) // sum 11000 > 10000
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "image/png")
 		_, _ = w.Write(data)
 	}))
 	defer srv.Close()
-	_, err := (Validator{AllowPrivateHosts: true}).ValidateRemote(context.Background(), domain.SourceImage{URL: srv.URL})
-	if !errors.Is(err, domain.ErrPhotoTooLarge) {
-		t.Fatalf("ValidateRemote() = %v, want ErrPhotoTooLarge", err)
+	// Oversized images are accepted here; storage normalizes them and reports
+	// the final dimensions. Rejecting at validation time created dead letters.
+	got, err := (Validator{AllowPrivateHosts: true}).ValidateRemote(context.Background(), domain.SourceImage{URL: srv.URL})
+	if err != nil {
+		t.Fatalf("ValidateRemote() = %v, want the image to be accepted", err)
+	}
+	if got.Image.Width != 9000 || got.Image.Height != 2000 {
+		t.Fatalf("dimensions = %dx%d, want the original 9000x2000", got.Image.Width, got.Image.Height)
 	}
 }
 
-func TestValidateRemoteRejectsTelegramAspectRatio(t *testing.T) {
+func TestValidateRemoteAcceptsExtremeAspectRatio(t *testing.T) {
 	data := oversizedPNG(t, 4000, 100) // ratio 40 > 20
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "image/png")
 		_, _ = w.Write(data)
 	}))
 	defer srv.Close()
-	_, err := (Validator{AllowPrivateHosts: true}).ValidateRemote(context.Background(), domain.SourceImage{URL: srv.URL})
-	if !errors.Is(err, domain.ErrPhotoAspectBad) {
-		t.Fatalf("ValidateRemote() = %v, want ErrPhotoAspectBad", err)
+	got, err := (Validator{AllowPrivateHosts: true}).ValidateRemote(context.Background(), domain.SourceImage{URL: srv.URL})
+	if err != nil {
+		t.Fatalf("ValidateRemote() = %v, want the image to be accepted", err)
+	}
+	if got.Image.Width != 4000 || got.Image.Height != 100 {
+		t.Fatalf("dimensions = %dx%d, want the original 4000x100", got.Image.Width, got.Image.Height)
 	}
 }

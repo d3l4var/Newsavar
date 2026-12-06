@@ -78,12 +78,10 @@ func (v Validator) ValidateRemote(ctx context.Context, src domain.SourceImage) (
 	if v.MinWidth > 0 && cfg.Width < v.MinWidth || v.MinHeight > 0 && cfg.Height < v.MinHeight {
 		return Result{}, fmt.Errorf("image dimensions too small: %dx%d", cfg.Width, cfg.Height)
 	}
-	// Telegram rejects images outside its sendPhoto dimension limits with a
-	// non-retryable PHOTO_INVALID_DIMENSIONS error; catching it here keeps such
-	// images out of the publish queue instead of turning them into dead letters.
-	if err := domain.CheckTelegramPhotoDimensions(cfg.Width, cfg.Height); err != nil {
-		return Result{}, err
-	}
+	// Images outside Telegram's sendPhoto limits are NOT rejected here: the
+	// storage layer crops/scales them and re-encodes, and the row is written with
+	// the dimensions of the file that actually lands on disk. Rejecting them here
+	// would turn a fixable image into a permanently blocked output.
 	mime := http.DetectContentType(data)
 	if !strings.HasPrefix(mime, "image/") {
 		return Result{}, fmt.Errorf("not an image content type: %s", mime)

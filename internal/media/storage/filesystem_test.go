@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"bytes"
 	"context"
 	"net/http"
 	"net/http/httptest"
@@ -10,32 +11,35 @@ import (
 )
 
 func TestSaveRemoteIsContentAddressedAndIdempotent(t *testing.T) {
+	// A real image: SaveRemote decodes what it downloads, so placeholder bytes
+	// are no longer accepted.
+	png := encodePNG(t, 64, 48)
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "image/jpeg")
-		_, _ = w.Write([]byte("image-bytes"))
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write(png)
 	}))
 	defer ts.Close()
 	dir := t.TempDir()
-	s := Store{Root: dir, HTTPClient: ts.Client(), MaxBytes: 1024, AllowPrivateHosts: true}
-	p1, n1, hash1, err := s.SaveRemote(context.Background(), ts.URL+"/x.jpg", "image/jpeg", "")
+	s := Store{Root: dir, HTTPClient: ts.Client(), MaxBytes: 1 << 20, AllowPrivateHosts: true}
+	first, err := s.SaveRemote(context.Background(), ts.URL+"/x.png", "image/png", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	p2, n2, hash2, err := s.SaveRemote(context.Background(), ts.URL+"/x.jpg", "image/jpeg", hash1)
+	second, err := s.SaveRemote(context.Background(), ts.URL+"/x.png", "image/png", first.Digest)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p1 != p2 || n1 != n2 || hash1 != hash2 {
-		t.Fatalf("not idempotent: %q %q %d %d %s %s", p1, p2, n1, n2, hash1, hash2)
+	if first.Path != second.Path || first.Size != second.Size || first.Digest != second.Digest {
+		t.Fatalf("not idempotent: %+v vs %+v", first, second)
 	}
-	data, err := os.ReadFile(p1)
+	data, err := os.ReadFile(first.Path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(data) != "image-bytes" {
-		t.Fatalf("unexpected data")
+	if !bytes.Equal(data, png) {
+		t.Fatal("stored bytes differ from the served image")
 	}
-	if filepath.Dir(filepath.Dir(p1)) == dir {
+	if filepath.Dir(filepath.Dir(first.Path)) == dir {
 		t.Fatalf("expected content addressed subdirectories")
 	}
 }
