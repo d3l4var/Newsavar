@@ -2,6 +2,41 @@
 
 All notable changes to Newsavar. Dates are UTC.
 
+## Unreleased
+
+Structural cleanup after the v0.2.0 review.
+
+### Added
+
+- `GET /api/v1/admin/health/queue`: 24h operational summary (published, failed,
+  superseded, retry depth, last publish, generation p50/p90, approved stock,
+  publish success rate).
+- `/health` now reports disk free space, queue failure depth and publisher worker
+  liveness in addition to the database. Only a dead database returns 503; a
+  degraded disk/queue/worker returns 200 with `"status":"degraded"` so the public
+  tunnel does not reconnect over a warning.
+- `internal/support` is a real store (transactional ticket + message insert) with
+  tests; the router is a thin adapter over it.
+- The public site is embedded (`internal/webui`) and served from the binary, so a
+  relocated binary no longer answers the API while 404ing every page.
+
+### Fixed
+
+- Admin reads were public: `isProtectedRoute` treated every GET as anonymous, so
+  `/api/v1/admin/...` was reachable without a token.
+- Retention swallowed media-deletion errors, letting orphaned files accumulate
+  with no trace.
+- The collector scheduler spawned one goroutine per due schedule and only bounded
+  the work; it now acquires its slot first and waits for in-flight runs.
+- The e2e stub used md5 for `content_hash` while production uses SHA-256, so the
+  real dedup path was never exercised.
+
+### Changed
+
+- `internal/agent/hermes` (an unused 8-line placeholder) is deleted.
+- `configs/app.example.yaml` is renamed to `illustrative-reference.yaml` and
+  marked as not loaded: configuration comes from environment variables only.
+
 ## v0.2.0 — operational hardening
 
 Turns a working pipeline into one that keeps working unattended: generation
