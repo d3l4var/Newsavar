@@ -254,7 +254,10 @@ func NewRouter(d Dependencies) http.Handler {
 		}
 		jsonOut(w, http.StatusOK, map[string]any{"deleted": n})
 	})
-	return withJSON(adminAuth(mux))
+	// Order matters: the limiter runs before the token check so a brute-force
+	// attempt is throttled, and the audit wrapper records the outcome of every
+	// mutating call.
+	return withJSON(adminGuard(d.DB, adminAuth(mux)))
 }
 
 // adminAuth guards every mutating API route. The shared secret comes from
