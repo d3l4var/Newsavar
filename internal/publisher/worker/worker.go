@@ -126,11 +126,14 @@ func (w Worker) step(ctx context.Context) error {
 	return w.Store.MarkPublished(ctx, j.ID, msgID)
 }
 func (w Worker) retryOrFail(ctx context.Context, j *queue.Claimed, cause error) error {
+	// Redact the bot token before the message reaches the database or the log:
+	// transport errors quote the full request URL, which embeds the credential.
+	msg := client.SanitizeError(cause.Error())
 	if !client.Retryable(cause) || j.Attempts >= j.MaxAttempts {
-		return w.Store.MarkFailed(ctx, j.ID, cause.Error())
+		return w.Store.MarkFailed(ctx, j.ID, msg)
 	}
 	if wait, ok := client.RetryAfter(cause); ok && wait > 0 {
-		return w.Store.MarkRetry(ctx, j.ID, cause.Error(), time.Now().Add(wait))
+		return w.Store.MarkRetry(ctx, j.ID, msg, time.Now().Add(wait))
 	}
 	base := time.Duration(1<<min(j.Attempts, 8)) * time.Second
 	jitter := time.Duration(rand.Int63n(int64(2 * time.Second)))
@@ -138,7 +141,7 @@ func (w Worker) retryOrFail(ctx context.Context, j *queue.Claimed, cause error) 
 	if wait > w.MaxBackoff {
 		wait = w.MaxBackoff
 	}
-	return w.Store.MarkRetry(ctx, j.ID, cause.Error(), time.Now().Add(wait))
+	return w.Store.MarkRetry(ctx, j.ID, msg, time.Now().Add(wait))
 }
 func min(a, b int) int {
 	if a < b {

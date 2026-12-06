@@ -13,6 +13,7 @@ import (
 type fakeQueue struct {
 	job                        *queue.Claimed
 	published, failed, retried bool
+	lastErr                    string
 }
 
 func (f *fakeQueue) Claim(context.Context, string, time.Duration) (*queue.Claimed, error) {
@@ -24,11 +25,16 @@ func (f *fakeQueue) MarkPublished(context.Context, int64, int64) error {
 	f.published = true
 	return nil
 }
-func (f *fakeQueue) MarkRetry(context.Context, int64, string, time.Time) error {
+func (f *fakeQueue) MarkRetry(_ context.Context, _ int64, msg string, _ time.Time) error {
 	f.retried = true
+	f.lastErr = msg
 	return nil
 }
-func (f *fakeQueue) MarkFailed(context.Context, int64, string) error { f.failed = true; return nil }
+func (f *fakeQueue) MarkFailed(_ context.Context, _ int64, msg string) error {
+	f.failed = true
+	f.lastErr = msg
+	return nil
+}
 
 type fakeContent struct {
 	title, body, img, chat, token string
@@ -151,5 +157,27 @@ func TestWorkerCaptionWithoutAttribution(t *testing.T) {
 	}
 	if strings.Contains(tg.caption, "منبع:") || strings.Contains(tg.caption, "دسته:") {
 		t.Fatalf("unexpected attribution: %q", tg.caption)
+	}
+}
+
+// TestWorkerRedactsBotTokenInStoredError is the regression guard for the token
+// leak: net/http quotes the request URL in transport errors, and that URL
+// carries the bot token, so whatever reaches the queue must be masked.
+func TestWorkerRedactsBotTokenInStoredError(t *testing.T) {
+	leak := `Post "https://api.telegram.org/bot8806662230:AAHKRes9xkQs3b9P85azRdYQU/sendPhoto": dial tcp: i/o timeout`
+	q := &fakeQueue{job: &queue.Claimed{ID: 1, ContentID: 2, Attempts: 5, MaxAttempts: 5}}
+	tg := &fakeTelegram{err: &client.TransportError{Err: errors.New(leak)}}
+	w := Worker{Store: q, Telegram: tg, Content: fakeContent{title: "T", body: "B", img: "https://img/x.jpg", chat: "@c"}}
+	if err := w.step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !q.failed {
+		t.Fatalf("expected terminal failure, q=%+v", q)
+	}
+	if strings.Contains(q.lastErr, "AAHKRes9xkQs3b9P85azRdYQU") {
+		t.Fatalf("bot token leaked into the queue: %q", q.lastErr)
+	}
+	if !strings.Contains(q.lastErr, "bot***:***") {
+		t.Fatalf("expected masked placeholder, got %q", q.lastErr)
 	}
 }

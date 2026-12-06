@@ -117,8 +117,9 @@ func NewRouter(d Dependencies) http.Handler {
 			RetryWait  int64 `json:"retry_wait"`
 			Failed     int64 `json:"failed"`
 			Published  int64 `json:"published"`
+			Superseded int64 `json:"superseded"`
 		}
-		err := d.DB.QueryRow(r.Context(), `SELECT count(*) FILTER(WHERE status IN ('ready','scheduled')),count(*) FILTER(WHERE status='processing'),count(*) FILTER(WHERE status='retry_wait'),count(*) FILTER(WHERE status='failed'),count(*) FILTER(WHERE status='published') FROM telegram_publish_jobs`).Scan(&m.Ready, &m.Processing, &m.RetryWait, &m.Failed, &m.Published)
+		err := d.DB.QueryRow(r.Context(), `SELECT count(*) FILTER(WHERE status IN ('ready','scheduled')),count(*) FILTER(WHERE status='processing'),count(*) FILTER(WHERE status='retry_wait'),count(*) FILTER(WHERE status='failed'),count(*) FILTER(WHERE status='published'),count(*) FILTER(WHERE status='superseded') FROM telegram_publish_jobs`).Scan(&m.Ready, &m.Processing, &m.RetryWait, &m.Failed, &m.Published, &m.Superseded)
 		if err != nil {
 			writeErr(w, err)
 			return

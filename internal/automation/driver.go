@@ -472,8 +472,30 @@ func (d *Driver) fitAndApprove(ctx context.Context, outputID int64) {
 // redriveFailed wakes transport-failed jobs (e.g. a Tor/network blip) after a
 // quiet period so a healthy connection heals them without manual action.
 // Permanent failures (bad caption, forbidden message, ...) stay dead.
+//
+// The unique partial index uq_active_telegram_publication allows several
+// 'failed' rows for the same (content_output_id, channel_id) — that history is
+// deliberate — but only one row of a pair may re-enter an active state. Reviving
+// both rows in a single UPDATE therefore aborts the whole statement with a
+// duplicate-key error, which is why this runs in two steps: first collapse the
+// older duplicates to the terminal 'superseded' state, then revive what is left.
 func (d *Driver) redriveFailed(ctx context.Context) {
 	age := fmt.Sprintf("%d seconds", int(redriveMinAge.Seconds()))
+	if _, err := d.DB.Exec(ctx, `
+		UPDATE telegram_publish_jobs j
+		SET status='superseded', updated_at=now(),
+		    last_error='[automation supersede] '||coalesce(j.last_error,'')
+		WHERE j.status='failed' AND j.last_error LIKE 'telegram transport:%'
+		  AND j.updated_at < now()-$1::interval
+		  AND EXISTS (SELECT 1 FROM telegram_publish_jobs x
+		              WHERE x.content_output_id=j.content_output_id
+		                AND x.channel_id=j.channel_id AND x.id>j.id
+		                AND x.status='failed'
+		                AND x.last_error LIKE 'telegram transport:%'
+		                AND x.updated_at < now()-$1::interval)`, age); err != nil {
+		log.Printf("automation: redrive supersede: %v", err)
+		return
+	}
 	tag, err := d.DB.Exec(ctx, `
 		UPDATE telegram_publish_jobs j
 		SET status='retry_wait', attempts=0, available_at=now(), updated_at=now(),

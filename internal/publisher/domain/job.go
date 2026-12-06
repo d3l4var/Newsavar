@@ -12,6 +12,11 @@ const (
 	StatusPublished  Status = "published"
 	StatusFailed     Status = "failed"
 	StatusBlocked    Status = "blocked"
+	// StatusSuperseded is terminal: an older duplicate 'failed' row for the
+	// same (content output, channel) that a newer attempt replaced. It exists so
+	// redrive can revive exactly one row per pair without violating
+	// uq_active_telegram_publication.
+	StatusSuperseded Status = "superseded"
 )
 
 type Job struct {

@@ -59,7 +59,11 @@ func ApplyMigrations(ctx context.Context, db *pgxpool.Pool) error {
 			_ = tx.Rollback(ctx)
 			return fmt.Errorf("apply migration %s: %w", version, err)
 		}
-		if _, err = tx.Exec(ctx, `INSERT INTO schema_migrations(version) VALUES($1)`, version); err != nil {
+		// ON CONFLICT DO NOTHING: a few legacy migrations (018) record their own
+		// version inside the SQL body. Re-recording it here raised a duplicate-key
+		// error, rolled the transaction back and made migrations impossible to
+		// apply to a fresh database. Recording is idempotent either way.
+		if _, err = tx.Exec(ctx, `INSERT INTO schema_migrations(version) VALUES($1) ON CONFLICT DO NOTHING`, version); err != nil {
 			_ = tx.Rollback(ctx)
 			return fmt.Errorf("record migration %s: %w", version, err)
 		}

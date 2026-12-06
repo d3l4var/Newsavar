@@ -1,8 +1,12 @@
 package validator
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
+	"image"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -30,5 +34,43 @@ func TestValidateRemoteBlocksLoopbackByDefault(t *testing.T) {
 	_, err := (Validator{}).ValidateRemote(context.Background(), domain.SourceImage{URL: "http://127.0.0.1/image.jpg"})
 	if err == nil {
 		t.Fatal("expected loopback URL to be blocked")
+	}
+}
+
+// oversizedPNG returns a valid PNG whose declared dimensions violate Telegram's
+// sendPhoto limits. Encoding a uniform image keeps this cheap even at 9000x2000.
+func oversizedPNG(t *testing.T, w, h int) []byte {
+	t.Helper()
+	img := image.NewGray(image.Rect(0, 0, w, h))
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatalf("encode %dx%d png: %v", w, h, err)
+	}
+	return buf.Bytes()
+}
+
+func TestValidateRemoteRejectsTelegramOversizedImage(t *testing.T) {
+	data := oversizedPNG(t, 9000, 2000) // sum 11000 > 10000
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write(data)
+	}))
+	defer srv.Close()
+	_, err := (Validator{AllowPrivateHosts: true}).ValidateRemote(context.Background(), domain.SourceImage{URL: srv.URL})
+	if !errors.Is(err, domain.ErrPhotoTooLarge) {
+		t.Fatalf("ValidateRemote() = %v, want ErrPhotoTooLarge", err)
+	}
+}
+
+func TestValidateRemoteRejectsTelegramAspectRatio(t *testing.T) {
+	data := oversizedPNG(t, 4000, 100) // ratio 40 > 20
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write(data)
+	}))
+	defer srv.Close()
+	_, err := (Validator{AllowPrivateHosts: true}).ValidateRemote(context.Background(), domain.SourceImage{URL: srv.URL})
+	if !errors.Is(err, domain.ErrPhotoAspectBad) {
+		t.Fatalf("ValidateRemote() = %v, want ErrPhotoAspectBad", err)
 	}
 }
