@@ -1,22 +1,18 @@
 [Unit]
-Description=News Platform
-After=network-online.target postgresql.service
+Description=News Platform - automatic collector, content generator and Telegram publisher
+After=network-online.target postgresql@16-main.service
 Wants=network-online.target
 
 [Service]
 Type=simple
-User=news
-Group=news
-WorkingDirectory=/opt/news-platform
-EnvironmentFile=/opt/news-platform/.env
-ExecStart=/opt/news-platform/news-platform
-Restart=on-failure
-RestartSec=5
-NoNewPrivileges=true
-PrivateTmp=true
-ProtectSystem=strict
-ProtectHome=true
-ReadWritePaths=/opt/news-platform/var
+WorkingDirectory=/srv/news-platform
+# The wrapper sources .env and pins TELEGRAM_PROXY_URL; run it, not the binary.
+ExecStart=/root/start_news_platform.sh
+Restart=always
+RestartSec=10
+StartLimitIntervalSec=0
+KillMode=mixed
+TimeoutStopSec=20
 
 [Install]
 WantedBy=multi-user.target

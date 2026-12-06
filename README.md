@@ -29,7 +29,7 @@ Hermes does not own transactional business state; the Go application and Postgre
 
 ## Runtime prerequisites
 
-The application assumes an existing Incus container and an already-installed Hermes Agent. Deployment automation for creating Incus or installing Hermes is intentionally excluded from the project scope.
+The application assumes an existing Incus container and an already-installed Hermes Agent. Provisioning Incus or installing Hermes is intentionally excluded from the project scope, but everything needed to deploy the service itself — systemd units, the start wrapper, the tunnel and a fresh-install walkthrough — lives in [`deploy/`](deploy/README.md).
 
 Database migrations are embedded into the Go binary and are applied automatically on startup.
 
