@@ -64,10 +64,10 @@ type Driver struct {
 	PublishInterval time.Duration
 	MaxStock        int
 	// MaxTotalStock caps the approved-but-unpublished outputs across ALL
-	// categories. MaxStock is per category, so with 22 categories the per-category
-	// target alone allowed ~66 buffered outputs — hours of paid model calls for a
-	// queue that publishes ~10 items an hour. 0 falls back to
-	// defaultMaxTotalStock.
+	// editorial domains. MaxStock applies per top-level domain (tech, health,
+	// work), so the per-domain target alone is only a floor: concurrent workers
+	// can overshoot it, and a raised MaxStock would multiply by the domain count.
+	// 0 falls back to defaultMaxTotalStock.
 	MaxTotalStock   int
 	GeneratePerTick int
 	// GenerateConcurrency is how many articles are rewritten at once. The

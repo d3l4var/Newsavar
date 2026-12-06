@@ -188,8 +188,8 @@ func main() {
 				driver.MaxStock = n
 			}
 		}
-		// AUTO_PUBLISH_STOCK is per category; this caps the buffer across all
-		// categories so the model is not paid to rewrite content that will sit
+		// AUTO_PUBLISH_STOCK is per editorial domain; this caps the buffer across
+		// all domains so the model is not paid to rewrite content that will sit
 		// unpublished for days.
 		if v := os.Getenv("AUTO_PUBLISH_TOTAL_STOCK"); v != "" {
 			if n, err := strconv.Atoi(v); err == nil && n > 0 {
