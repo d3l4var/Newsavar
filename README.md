@@ -65,7 +65,7 @@ The platform publishes three domains (حوزه), each with its own subcategories
 | سلامت و سبک زندگی | `health` | `health-nutrition`, `health-food-safety`, `health-cooking`, `health-fitness`, `health-medical`, `health-lifestyle` |
 | ابزارها و اکوسیستم‌های شغلی | `work` | `work-discovery`, `work-packages`, `work-management`, `work-automation`, `work-os`, `work-design`, `work-trends` |
 
-Migration 022 installs this tree; `TREE` in `web/static/site.js` mirrors it and
+Migration 022 installs this tree; `TREE` in `internal/webui/web/static/site.js` mirrors it and
 must be updated together with any SQL change. Every article page and every
 Telegram post ends with the source name and the subcategory it belongs to.
 

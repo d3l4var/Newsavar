@@ -14,6 +14,8 @@ import (
 	contentapp "github.com/d3l4var/Newsavar/internal/content/application"
 	"github.com/d3l4var/Newsavar/internal/health"
 	"github.com/d3l4var/Newsavar/internal/publisher/queue"
+	"github.com/d3l4var/Newsavar/internal/support"
+	"github.com/d3l4var/Newsavar/internal/webui"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -23,6 +25,9 @@ type Dependencies struct {
 	Collector *collectorservice.Service
 	Workflow  contentapp.WorkflowService
 	Queue     queue.Store
+	// Health carries the extra /health checks (disk, queue depth, worker
+	// heartbeat). DB defaults to the pool above when left nil.
+	Health health.Options
 }
 
 func NewRouter(d Dependencies) http.Handler {
@@ -32,21 +37,33 @@ func NewRouter(d Dependencies) http.Handler {
 			http.NotFound(w, r)
 			return
 		}
-		http.ServeFile(w, r, "web/static/index.html")
+		http.ServeFileFS(w, r, webui.FS, "web/static/index.html")
 	})
-	mux.Handle("/static/", http.StripPrefix("/static/", http.FileServer(http.Dir("web/static"))))
-	mux.HandleFunc("GET /about", func(w http.ResponseWriter, r *http.Request) { http.ServeFile(w, r, "web/static/about.html") })
-	mux.HandleFunc("GET /contact", func(w http.ResponseWriter, r *http.Request) { http.ServeFile(w, r, "web/static/contact.html") })
-	mux.HandleFunc("GET /admin", func(w http.ResponseWriter, r *http.Request) { http.ServeFile(w, r, "web/static/admin.html") })
-	mux.HandleFunc("GET /category/{slug}", func(w http.ResponseWriter, r *http.Request) { http.ServeFile(w, r, "web/static/category.html") })
+	mux.Handle("/static/", http.StripPrefix("/static/", http.FileServerFS(webui.Static())))
+	mux.HandleFunc("GET /about", func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFileFS(w, r, webui.FS, "web/static/about.html")
+	})
+	mux.HandleFunc("GET /contact", func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFileFS(w, r, webui.FS, "web/static/contact.html")
+	})
+	mux.HandleFunc("GET /admin", func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFileFS(w, r, webui.FS, "web/static/admin.html")
+	})
+	mux.HandleFunc("GET /category/{slug}", func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFileFS(w, r, webui.FS, "web/static/category.html")
+	})
 	mux.HandleFunc("GET /articles/{id}", func(w http.ResponseWriter, r *http.Request) {
 		if _, err := strconv.ParseInt(r.PathValue("id"), 10, 64); err != nil {
 			http.Redirect(w, r, "/", http.StatusSeeOther)
 			return
 		}
-		http.ServeFile(w, r, "web/static/article.html")
+		http.ServeFileFS(w, r, webui.FS, "web/static/article.html")
 	})
-	mux.HandleFunc("GET /health", health.Handler(d.DB))
+	healthOpts := d.Health
+	if healthOpts.DB == nil {
+		healthOpts.DB = d.DB
+	}
+	mux.HandleFunc("GET /health", health.Handler(healthOpts))
 	mux.HandleFunc("GET /robots.txt", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = w.Write([]byte("User-agent: *\nAllow: /\n\nSitemap: " + siteBase(r) + "/sitemap.xml\n"))
@@ -555,33 +572,26 @@ func categoriesHandler(db *pgxpool.Pool) http.HandlerFunc {
 	}
 }
 
+// createTicket is a thin adapter over support.Store: decoding, status mapping
+// and nothing else. The ticket logic lives in internal/support.
 func createTicket(db *pgxpool.Pool) http.HandlerFunc {
+	store := support.Store{DB: db}
 	return func(w http.ResponseWriter, r *http.Request) {
 		var in struct{ Subject, Body, Email string }
-		if json.NewDecoder(r.Body).Decode(&in) != nil || strings.TrimSpace(in.Subject) == "" || strings.TrimSpace(in.Body) == "" {
+		if json.NewDecoder(r.Body).Decode(&in) != nil {
 			writeErrStatus(w, http.StatusBadRequest, "subject and body are required")
 			return
 		}
-		tx, err := db.Begin(r.Context())
+		ticket, err := store.Create(r.Context(), in.Subject, in.Body)
+		if errors.Is(err, support.ErrInvalid) {
+			writeErrStatus(w, http.StatusBadRequest, "subject and body are required")
+			return
+		}
 		if err != nil {
 			writeErr(w, err)
 			return
 		}
-		defer tx.Rollback(r.Context())
-		var id int64
-		if err := tx.QueryRow(r.Context(), `INSERT INTO support_tickets(subject) VALUES($1) RETURNING id`, strings.TrimSpace(in.Subject)).Scan(&id); err != nil {
-			writeErr(w, err)
-			return
-		}
-		if _, err := tx.Exec(r.Context(), `INSERT INTO support_ticket_messages(ticket_id,body) VALUES($1,$2)`, id, strings.TrimSpace(in.Body)); err != nil {
-			writeErr(w, err)
-			return
-		}
-		if err := tx.Commit(r.Context()); err != nil {
-			writeErr(w, err)
-			return
-		}
-		jsonOut(w, http.StatusCreated, map[string]any{"id": id, "status": "open"})
+		jsonOut(w, http.StatusCreated, ticket)
 	}
 }
 func withJSON(next http.Handler) http.Handler {

@@ -2,6 +2,8 @@ package e2e
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"image"
@@ -195,7 +197,11 @@ func (r *sourceRepo) GetID(ctx context.Context, slug string) (int64, error) {
 }
 func (r *sourceRepo) UpsertArticle(ctx context.Context, sourceID int64, item collectordomain.Item) (int64, bool, error) {
 	var id int64
-	err := r.db.QueryRow(ctx, `INSERT INTO articles(source_id,external_id,url,title,body,source_image_url,published_at,content_hash) VALUES($1,$2,$3,$4,$5,$6,$7,md5($3||$4||$5)) ON CONFLICT(source_id,external_id) DO UPDATE SET title=EXCLUDED.title,body=EXCLUDED.body,source_image_url=EXCLUDED.source_image_url RETURNING id`, sourceID, item.ExternalID, item.URL, item.Title, item.Body, item.Image.URL, item.PublishedAt).Scan(&id)
+	// SHA-256, like the production repository: an md5 stub here meant the e2e
+	// test never exercised the real dedup hash.
+	sum := sha256.Sum256([]byte(item.URL + item.Title + item.Body))
+	hash := hex.EncodeToString(sum[:])
+	err := r.db.QueryRow(ctx, `INSERT INTO articles(source_id,external_id,url,title,body,source_image_url,published_at,content_hash) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(source_id,external_id) DO UPDATE SET title=EXCLUDED.title,body=EXCLUDED.body,source_image_url=EXCLUDED.source_image_url RETURNING id`, sourceID, item.ExternalID, item.URL, item.Title, item.Body, item.Image.URL, item.PublishedAt, hash).Scan(&id)
 	return id, err == nil, err
 }
 

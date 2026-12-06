@@ -200,6 +200,10 @@ func (p Pruner) pruneArticles(ctx context.Context, rep *Report) error {
 		}
 		if err := removeMediaFile(p.Conf.MediaRoot, d.imgPath); err == nil {
 			rep.MediaFilesRemoved++
+		} else {
+			// Silent failures left orphaned files accumulating on disk with no
+			// trace; the pruner is the only thing that ever deletes media.
+			log.Printf("retention media remove %s: %v", d.imgPath, err)
 		}
 	}
 	return nil

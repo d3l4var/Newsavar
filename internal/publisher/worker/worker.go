@@ -5,6 +5,7 @@ import (
 	"log"
 	"math/rand"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/d3l4var/Newsavar/internal/publisher/queue"
@@ -37,6 +38,9 @@ type Worker struct {
 	Content                 ContentResolver
 	WorkerID                string
 	Lease, Poll, MaxBackoff time.Duration
+	// Heartbeat is stamped after every loop iteration so /health can tell a
+	// running worker from a dead one.
+	Heartbeat *atomic.Int64
 
 	clients map[string]client.Sender // lazy per-token cache (single goroutine)
 }
@@ -59,6 +63,9 @@ func (w Worker) Run(ctx context.Context) error {
 	for {
 		if err := w.step(ctx); err != nil {
 			log.Printf("publisher worker: %v", err)
+		}
+		if w.Heartbeat != nil {
+			w.Heartbeat.Store(time.Now().Unix())
 		}
 		select {
 		case <-ctx.Done():

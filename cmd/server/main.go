@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -23,6 +24,7 @@ import (
 	contentproviders "github.com/d3l4var/Newsavar/internal/content/providers"
 	contentrepo "github.com/d3l4var/Newsavar/internal/content/repository"
 	"github.com/d3l4var/Newsavar/internal/database"
+	"github.com/d3l4var/Newsavar/internal/health"
 	mediarepo "github.com/d3l4var/Newsavar/internal/media/repository"
 	mediavalidator "github.com/d3l4var/Newsavar/internal/media/validator"
 	"github.com/d3l4var/Newsavar/internal/publisher/queue"
@@ -134,8 +136,11 @@ func main() {
 	}
 	workflowPersistence := contentapp.WorkflowService{Articles: content, Profiles: content, Generator: contentGenerator, Outputs: content}
 	q := queue.Store{DB: pool}
+	// Stamped by the publisher worker on every loop; /health reports it as stale
+	// when the worker has stopped ticking.
+	workerHeartbeat := &atomic.Int64{}
 	if os.Getenv("TELEGRAM_BOT_TOKEN") != "" {
-		w := worker.Worker{Store: q, Telegram: tg, ClientFor: newTelegramClient, Content: content, WorkerID: os.Getenv("HOSTNAME"), Lease: 2 * time.Minute, Poll: 2 * time.Second}
+		w := worker.Worker{Store: q, Telegram: tg, ClientFor: newTelegramClient, Content: content, WorkerID: os.Getenv("HOSTNAME"), Lease: 2 * time.Minute, Poll: 2 * time.Second, Heartbeat: workerHeartbeat}
 		go func() {
 			if e := w.Run(ctx); e != nil && e != context.Canceled {
 				log.Printf("publisher worker stopped: %v", e)
@@ -202,7 +207,7 @@ func main() {
 			}
 		}()
 	}
-	srv := &http.Server{Addr: cfg.HTTPAddr, Handler: httpapi.NewRouter(httpapi.Dependencies{DB: pool, Collector: collectorSvc, Workflow: workflowPersistence, Queue: q}), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
+	srv := &http.Server{Addr: cfg.HTTPAddr, Handler: httpapi.NewRouter(httpapi.Dependencies{DB: pool, Collector: collectorSvc, Workflow: workflowPersistence, Queue: q, Health: health.Options{DB: pool, MediaDir: cfg.MediaDir, WorkerHeartbeat: workerHeartbeat}}), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
 	go func() {
 		<-ctx.Done()
 		sdCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

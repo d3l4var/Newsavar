@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"sync"
 	"time"
 
 	collectorservice "github.com/d3l4var/Newsavar/internal/collector/service"
@@ -100,13 +101,21 @@ func (s Scheduler) tick(ctx context.Context) error {
 	// up starved behind one bad feed (each run is independently time-bounded
 	// in runOne and each schedule row is updated on its own).
 	slots := make(chan struct{}, s.Concurrency)
+	var wg sync.WaitGroup
 	for _, j := range jobs {
+		// Take the slot BEFORE spawning: acquiring it inside the goroutine let
+		// every schedule spawn at once and only bounded the work, not the
+		// goroutines.
+		slots <- struct{}{}
+		wg.Add(1)
 		go func(j due) {
-			slots <- struct{}{}
+			defer wg.Done()
 			defer func() { <-slots }()
 			s.runOne(ctx, j)
 		}(j)
 	}
+	// Wait for the in-flight runs so the caller's context is not abandoned.
+	wg.Wait()
 	return nil
 }
 

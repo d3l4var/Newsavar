@@ -1,3 +1,9 @@
+# ILLUSTRATIVE REFERENCE — NOT LOADED.
+#
+# The service reads its configuration from environment variables only
+# (see internal/config/config.go and .env.example). This file documents the
+# shape and intent of those settings for readers; editing it changes nothing.
+# Keep it in sync with .env.example when a knob is added or removed.
 app:
   env: development
   http_addr: 0.0.0.0:8080
