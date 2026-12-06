@@ -25,6 +25,9 @@ const (
 	defaultTick            = 30 * time.Second
 	defaultPublishInterval = 6 * time.Minute
 	defaultStock           = 5
+	// defaultMaxTotalStock is the global buffer: enough to cover a publish
+	// backlog without paying the model to rewrite content that will sit unused.
+	defaultMaxTotalStock   = 12
 	defaultGeneratePerTick = 4
 	// defaultGenerateConcurrency runs several rewrites at once: one generation
 	// takes ~150s, so a sequential loop could not keep the stock topped up.
@@ -60,6 +63,12 @@ type Driver struct {
 	Tick            time.Duration
 	PublishInterval time.Duration
 	MaxStock        int
+	// MaxTotalStock caps the approved-but-unpublished outputs across ALL
+	// categories. MaxStock is per category, so with 22 categories the per-category
+	// target alone allowed ~66 buffered outputs — hours of paid model calls for a
+	// queue that publishes ~10 items an hour. 0 falls back to
+	// defaultMaxTotalStock.
+	MaxTotalStock   int
 	GeneratePerTick int
 	// GenerateConcurrency is how many articles are rewritten at once. The
 	// provider takes ~150s per article, so a sequential loop could not keep up
@@ -254,6 +263,14 @@ loop:
 		if stock >= d.MaxStock {
 			break
 		}
+		total, err := d.totalStock(ctx)
+		if err != nil {
+			wg.Wait()
+			return err
+		}
+		if total >= d.maxTotalStock() {
+			break
+		}
 		select {
 		case sem <- struct{}{}:
 		case <-ctx.Done():
@@ -291,6 +308,22 @@ func (d *Driver) generateWorkers() int {
 		w = 1
 	}
 	return w
+}
+
+// maxTotalStock is the effective global stock cap.
+func (d *Driver) maxTotalStock() int {
+	if d.MaxTotalStock > 0 {
+		return d.MaxTotalStock
+	}
+	return defaultMaxTotalStock
+}
+
+// totalStock counts every approved, publishable output with no active job,
+// regardless of category — the number the global cap is applied to.
+func (d *Driver) totalStock(ctx context.Context) (int, error) {
+	var n int
+	err := d.DB.QueryRow(ctx, `SELECT count(*) FROM content_outputs co WHERE `+publishableOutput, activeJobStatuses).Scan(&n)
+	return n, err
 }
 
 // leanestScope returns the category with the fewest approved, unpublished

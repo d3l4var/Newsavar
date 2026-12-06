@@ -359,3 +359,43 @@ func TestClaimArticleIsExclusive(t *testing.T) {
 		t.Fatalf("claim after release = %d, %v", c, err)
 	}
 }
+
+// TestGenerateStockRespectsTotalCap: MaxStock is per category, so without a
+// global cap the driver would rewrite enough content to fill all 22 sections.
+// The total cap must stop generation even when the leanest category is empty.
+func TestGenerateStockRespectsTotalCap(t *testing.T) {
+	pool := newRedriveTestPool(t)
+	profileID := insertProfile(t, pool)
+	insertPipelineArticle(t, pool, "t", "b")
+	// The cap is only meaningful with stock present; the fixture contributes one
+	// approved, unpublished output.
+	insertRedriveFixture(t, pool)
+	gen := &fakeGenerator{}
+
+	probe := Driver{DB: pool}
+	total, err := probe.totalStock(context.Background())
+	if err != nil {
+		t.Fatalf("baseline total stock: %v", err)
+	}
+	if total == 0 {
+		t.Fatal("fixture produced no baseline stock")
+	}
+	d := newPipelineDriver(t, pool, gen, profileID, 100, 4) // per-category target never reached
+	d.MaxTotalStock = total                                 // already at the global cap
+
+	if err := d.generateStock(context.Background()); err != nil {
+		t.Fatalf("generateStock: %v", err)
+	}
+	if gen.calls != 0 {
+		t.Fatalf("generator calls = %d, want 0 (global cap reached)", gen.calls)
+	}
+
+	// Raising the cap must let generation proceed again.
+	d.MaxTotalStock = total + 1
+	if err := d.generateStock(context.Background()); err != nil {
+		t.Fatalf("generateStock: %v", err)
+	}
+	if gen.calls != 1 {
+		t.Fatalf("generator calls = %d, want 1 after raising the cap", gen.calls)
+	}
+}
