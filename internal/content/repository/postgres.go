@@ -3,6 +3,8 @@ package repository
 import (
 	"context"
 	"fmt"
+	"time"
+
 	"github.com/d3l4var/Newsavar/internal/content/application"
 	contentdomain "github.com/d3l4var/Newsavar/internal/content/domain"
 	mediadomain "github.com/d3l4var/Newsavar/internal/media/domain"
@@ -56,6 +58,16 @@ func (r Repository) CreateOutput(ctx context.Context, articleID, profileID int64
 		WHERE a.id=$1 AND length(trim(a.source_image_url))>0
 		RETURNING id`, articleID, profileID, v, title, body, politicalView, militaryView, economicView).Scan(&id)
 	return id, err
+}
+
+// SetGenerationMetadata records which model served an output and how long the
+// call took, so provider latency is queryable instead of journal-only.
+func (r Repository) SetGenerationMetadata(ctx context.Context, outputID int64, started, finished time.Time, provider, model string) error {
+	_, err := r.DB.Exec(ctx, `UPDATE content_outputs
+		SET generation_started_at=$2, generation_finished_at=$3,
+		    model_provider=NULLIF($4,''), model_name=NULLIF($5,'')
+		WHERE id=$1`, outputID, started, finished, provider, model)
+	return err
 }
 
 func (r Repository) GetForGeneration(ctx context.Context, articleID int64) (application.Article, error) {

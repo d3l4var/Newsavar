@@ -32,9 +32,14 @@ func NewOpenAICompatible(baseURL, apiKey, model string) *OpenAICompatible {
 // so Generate retries once with a larger budget before surfacing this error.
 var ErrInvalidJSONOutput = errors.New("model output is not valid JSON")
 
+// ErrEmptyOutput reports a response with no content at all. With a reasoning
+// model this means the token budget was consumed by reasoning tokens
+// (finish_reason=length), so it is retried exactly like a truncation.
+var ErrEmptyOutput = errors.New("model returned no content")
+
 // maxTokenCeiling caps the retry budget so a misbehaving model cannot cause unbounded
 // token consumption.
-const maxTokenCeiling = 4096
+const maxTokenCeiling = 8192
 
 // maxGenerateAttempts bounds the total tries (truncation retry + transient
 // retries) so a broken provider cannot spin forever.
@@ -77,7 +82,7 @@ func (p *OpenAICompatible) Generate(ctx context.Context, systemPrompt, userPromp
 		}
 		// Invalid JSON is almost always truncation: retry once with headroom
 		// before failing (a second truncation means the model cannot fit it).
-		if errors.Is(err, ErrInvalidJSONOutput) && !truncationRetried && budget < maxTokenCeiling {
+		if (errors.Is(err, ErrInvalidJSONOutput) || errors.Is(err, ErrEmptyOutput)) && !truncationRetried && budget < maxTokenCeiling {
 			truncationRetried = true
 			budget = min(budget*2, maxTokenCeiling)
 			continue
@@ -156,6 +161,7 @@ func (p *OpenAICompatible) generateOnce(ctx context.Context, systemPrompt, userP
 			Message struct {
 				Content string `json:"content"`
 			} `json:"message"`
+			FinishReason string `json:"finish_reason"`
 		} `json:"choices"`
 	}
 	if err := json.Unmarshal(data, &out); err != nil {
@@ -166,7 +172,7 @@ func (p *OpenAICompatible) generateOnce(ctx context.Context, systemPrompt, userP
 	}
 	content := strings.TrimSpace(out.Choices[0].Message.Content)
 	if content == "" {
-		return empty, fmt.Errorf("AI provider returned empty content")
+		return empty, fmt.Errorf("%w (finish_reason=%s)", ErrEmptyOutput, out.Choices[0].FinishReason)
 	}
 	var obj struct {
 		Title         string `json:"title"`
@@ -188,4 +194,10 @@ func (p *OpenAICompatible) generateOnce(ctx context.Context, systemPrompt, userP
 		MilitaryView:  strings.TrimSpace(obj.MilitaryView),
 		EconomicView:  strings.TrimSpace(obj.EconomicView),
 	}, nil
+}
+
+// ModelInfo names the provider and model so the caller can record which model
+// produced an output (application.ModelInfoReporter).
+func (p *OpenAICompatible) ModelInfo() (provider, model string) {
+	return "openai-compatible", p.Model
 }

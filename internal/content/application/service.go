@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/d3l4var/Newsavar/internal/content/domain"
 )
@@ -29,6 +30,20 @@ type WorkflowGenerator interface {
 
 type OutputStore interface {
 	CreateOutput(ctx context.Context, articleID, profileID int64, title, body, politicalView, militaryView, economicView string) (int64, error)
+}
+
+// ModelInfoReporter is an optional extension of WorkflowGenerator: when the
+// generator can name itself, the output row records which model served it.
+type ModelInfoReporter interface {
+	ModelInfo() (provider, model string)
+}
+
+// GenerationMetadataStore is an optional extension of OutputStore. Recording the
+// model call's start/finish and the model name is what makes provider latency
+// (and a timeout that is shorter than the real generation time) visible in the
+// database instead of only in the journal.
+type GenerationMetadataStore interface {
+	SetGenerationMetadata(ctx context.Context, outputID int64, started, finished time.Time, provider, model string) error
 }
 
 type WorkflowService struct {
@@ -62,7 +77,9 @@ func (s WorkflowService) Generate(ctx context.Context, articleID, profileID int6
 	userPrompt := strings.ReplaceAll(p.UserPrompt, "{{title}}", a.Title)
 	userPrompt = strings.ReplaceAll(userPrompt, "{{body}}", a.Body)
 	userPrompt = strings.ReplaceAll(userPrompt, "{{source_image_url}}", a.ImageURL)
+	started := time.Now()
 	gen, err := s.Generator.Generate(ctx, p.SystemPrompt, userPrompt, p.MaxTokens)
+	finished := time.Now()
 	if err != nil {
 		return 0, err
 	}
@@ -82,5 +99,17 @@ func (s WorkflowService) Generate(ctx context.Context, articleID, profileID int6
 			return 0, fmt.Errorf("%w: %s must be Persian", domain.ErrNotPersian, name)
 		}
 	}
-	return s.Outputs.CreateOutput(ctx, articleID, profileID, gen.Title, gen.Body, gen.PoliticalView, gen.MilitaryView, gen.EconomicView)
+	id, err := s.Outputs.CreateOutput(ctx, articleID, profileID, gen.Title, gen.Body, gen.PoliticalView, gen.MilitaryView, gen.EconomicView)
+	if err != nil {
+		return 0, err
+	}
+	// Best effort: bookkeeping must never fail a published-quality output.
+	if ms, ok := s.Outputs.(GenerationMetadataStore); ok {
+		provider, model := "", ""
+		if mi, ok := s.Generator.(ModelInfoReporter); ok {
+			provider, model = mi.ModelInfo()
+		}
+		_ = ms.SetGenerationMetadata(ctx, id, started, finished, provider, model)
+	}
+	return id, nil
 }
