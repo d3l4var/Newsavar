@@ -44,9 +44,20 @@ const maxGenerateAttempts = 4
 // jitter keeps a fleet of workers from retrying in lockstep.
 var transientBackoff = time.Second
 
+// generateBudget bounds the whole Generate call (all attempts together) when the
+// caller supplied no deadline. Without it, four attempts against a provider that
+// hangs until the 60s client timeout would stall the single-threaded driver for
+// over four minutes; with it, retries only happen while time remains.
+var generateBudget = 90 * time.Second
+
 func (p *OpenAICompatible) Generate(ctx context.Context, systemPrompt, userPrompt string, maxTokens int) (contentdomain.Generation, error) {
 	if p.BaseURL == "" || p.APIKey == "" || p.Model == "" {
 		return contentdomain.Generation{}, fmt.Errorf("AI provider configuration is incomplete")
+	}
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, generateBudget)
+		defer cancel()
 	}
 	budget := maxTokens
 	if budget <= 0 {

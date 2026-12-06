@@ -112,3 +112,30 @@ func TestGenerateHonoursContextCancellation(t *testing.T) {
 		t.Fatalf("Generate ignored context cancellation, took %s", elapsed)
 	}
 }
+
+// TestGenerateRespectsTotalBudget: retries must not multiply the caller's worst
+// case. A provider that hangs until the client timeout would otherwise stall the
+// single-threaded driver for attempts x timeout.
+func TestGenerateRespectsTotalBudget(t *testing.T) {
+	oldBudget, oldBackoff := generateBudget, transientBackoff
+	generateBudget = 300 * time.Millisecond
+	transientBackoff = 10 * time.Millisecond
+	t.Cleanup(func() { generateBudget = oldBudget; transientBackoff = oldBackoff })
+
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-time.After(5 * time.Second):
+		}
+	}))
+	defer ts.Close()
+
+	p := NewOpenAICompatible(ts.URL, "key", "model")
+	start := time.Now()
+	if _, err := p.Generate(context.Background(), "system", "user", 100); err == nil {
+		t.Fatal("expected error from a hanging provider")
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("Generate exceeded its budget: %s", elapsed)
+	}
+}
