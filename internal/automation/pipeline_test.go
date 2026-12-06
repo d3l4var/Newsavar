@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -276,5 +277,85 @@ func TestSpinCategoryRotates(t *testing.T) {
 	}
 	if c := d.spinCategory(2, "health"); c != "health" {
 		t.Fatalf("pinned channel category = %q, want health", c)
+	}
+}
+
+// slowGen is a thread-safe generator that simulates the ~150s provider call.
+type slowGen struct {
+	mu    sync.Mutex
+	calls int
+	delay time.Duration
+}
+
+func (s *slowGen) Generate(context.Context, string, string, int) (contentdomain.Generation, error) {
+	s.mu.Lock()
+	s.calls++
+	s.mu.Unlock()
+	time.Sleep(s.delay)
+	return contentdomain.Generation{Title: "عنوان تولیدشده", Body: "متن تولیدشده برای آزمایش موازی‌سازی."}, nil
+}
+
+func (s *slowGen) Calls() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.calls
+}
+
+// TestGenerateStockRunsConcurrently: one generation takes ~150s against the real
+// provider, so the stock top-up must overlap them instead of running serially.
+func TestGenerateStockRunsConcurrently(t *testing.T) {
+	pool := newRedriveTestPool(t)
+	profileID := insertProfile(t, pool)
+	for i := 0; i < 3; i++ {
+		insertPipelineArticle(t, pool, "t", "b")
+	}
+	gen := &slowGen{delay: 150 * time.Millisecond}
+	probe := Driver{DB: pool}
+	base, err := probe.approvedStockFor(context.Background(), "")
+	if err != nil {
+		t.Fatalf("baseline stock: %v", err)
+	}
+	d := newPipelineDriver(t, pool, &fakeGenerator{}, profileID, base+3, 3)
+	d.Workflow.Generator = gen
+	d.GenerateConcurrency = 3
+
+	start := time.Now()
+	if err := d.generateStock(context.Background()); err != nil {
+		t.Fatalf("generateStock: %v", err)
+	}
+	elapsed := time.Since(start)
+
+	if got := gen.Calls(); got != 3 {
+		t.Fatalf("generator calls = %d, want 3", got)
+	}
+	// Serial execution would need >= 450ms; three workers overlap into ~150ms.
+	if elapsed > 400*time.Millisecond {
+		t.Fatalf("generateStock took %s, expected concurrent execution (<400ms)", elapsed)
+	}
+}
+
+// TestClaimArticleIsExclusive: two workers must never be handed the same
+// article, and a claim after release must find work again.
+func TestClaimArticleIsExclusive(t *testing.T) {
+	pool := newRedriveTestPool(t)
+	insertPipelineArticle(t, pool, "t", "b")
+	insertPipelineArticle(t, pool, "t", "b")
+	d := &Driver{DB: pool, genInFlight: map[int64]bool{}}
+
+	a, err := d.claimArticle(context.Background(), nil)
+	if err != nil || a == 0 {
+		t.Fatalf("first claim = %d, %v", a, err)
+	}
+	b, err := d.claimArticle(context.Background(), nil)
+	if err != nil || b == 0 {
+		t.Fatalf("second claim = %d, %v", b, err)
+	}
+	if a == b {
+		t.Fatalf("both workers were handed article %d", a)
+	}
+	d.releaseArticle(a)
+	d.releaseArticle(b)
+	if c, err := d.claimArticle(context.Background(), nil); err != nil || c == 0 {
+		t.Fatalf("claim after release = %d, %v", c, err)
 	}
 }

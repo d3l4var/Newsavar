@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"sync"
 	"time"
 
 	contentapp "github.com/d3l4var/Newsavar/internal/content/application"
@@ -25,9 +26,12 @@ const (
 	defaultPublishInterval = 6 * time.Minute
 	defaultStock           = 5
 	defaultGeneratePerTick = 4
-	defaultRedriveInterval = 20 * time.Minute
-	redriveMinAge          = 15 * time.Minute
-	generationRetryBackoff = 3 * time.Minute
+	// defaultGenerateConcurrency runs several rewrites at once: one generation
+	// takes ~150s, so a sequential loop could not keep the stock topped up.
+	defaultGenerateConcurrency = 3
+	defaultRedriveInterval     = 20 * time.Minute
+	redriveMinAge              = 15 * time.Minute
+	generationRetryBackoff     = 3 * time.Minute
 )
 
 // activeJobStatuses mirrors the states queue.Store treats as "this output is
@@ -57,7 +61,11 @@ type Driver struct {
 	PublishInterval time.Duration
 	MaxStock        int
 	GeneratePerTick int
-	RedriveInterval time.Duration
+	// GenerateConcurrency is how many articles are rewritten at once. The
+	// provider takes ~150s per article, so a sequential loop could not keep up
+	// with the publish cadence; 0 falls back to defaultGenerateConcurrency.
+	GenerateConcurrency int
+	RedriveInterval     time.Duration
 
 	// Per-category content personas: category slug -> enabled profile id.
 	// generalProfileID is the profile with NULL category — the fallback for
@@ -85,6 +93,12 @@ type Driver struct {
 	// genRetry parks an article-id after a failed generation so the driver
 	// does not hammer the AI provider (or spin on a permanently bad article).
 	genRetry map[int64]time.Time
+	// genMu guards genRetry and genInFlight: generation runs concurrently, so
+	// article selection and the retry bookkeeping must be serialised.
+	genMu sync.Mutex
+	// genInFlight marks articles handed to a running generation so two workers
+	// never rewrite the same article.
+	genInFlight map[int64]bool
 	// lastStockErr throttles stock-generation error logs during provider
 	// outages so a broken AI endpoint does not flood the journal.
 	lastStockErr time.Time
@@ -110,12 +124,13 @@ func (d *Driver) Run(ctx context.Context) error {
 		d.RedriveInterval = defaultRedriveInterval
 	}
 	d.genRetry = map[int64]time.Time{}
+	d.genInFlight = map[int64]bool{}
 	d.channels = map[int64]string{}
 	d.resolveTargets(ctx)
 	d.nextPublish = time.Now()
 	d.nextRedrive = time.Now().Add(d.RedriveInterval)
 	d.retireUnpublishable(ctx)
-	log.Printf("automation: running (publish every %s, target stock %d, generate %d/tick, redrive every %s)", d.PublishInterval, d.MaxStock, d.GeneratePerTick, d.RedriveInterval)
+	log.Printf("automation: running (publish every %s, target stock %d, generate %d/tick x%d concurrent, redrive every %s)", d.PublishInterval, d.MaxStock, d.GeneratePerTick, d.generateWorkers(), d.RedriveInterval)
 	ticker := time.NewTicker(d.Tick)
 	defer ticker.Stop()
 	for {
@@ -211,39 +226,97 @@ func (d *Driver) generateStock(ctx context.Context) error {
 	if d.Workflow.Generator == nil || (d.generalProfileID <= 0 && len(d.profileByCat) == 0) {
 		return nil
 	}
+	workers := d.GenerateConcurrency
+	if workers <= 0 {
+		workers = defaultGenerateConcurrency
+	}
+	if workers > d.GeneratePerTick {
+		workers = d.GeneratePerTick
+	}
+	if workers < 1 {
+		workers = 1
+	}
+
+	var (
+		wg    sync.WaitGroup
+		mu    sync.Mutex
+		first error
+	)
+	sem := make(chan struct{}, workers)
+	spawned := 0
+loop:
+	for ; spawned < d.GeneratePerTick; spawned++ {
+		scope, stock, err := d.leanestScope(ctx)
+		if err != nil {
+			wg.Wait()
+			return err
+		}
+		if stock >= d.MaxStock {
+			break
+		}
+		select {
+		case sem <- struct{}{}:
+		case <-ctx.Done():
+			break loop
+		}
+		wg.Add(1)
+		go func(scope any) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			_, err := d.generateOne(ctx, scope)
+			if err == nil {
+				return
+			}
+			mu.Lock()
+			if first == nil {
+				first = err
+			}
+			mu.Unlock()
+		}(scope)
+	}
+	wg.Wait()
+	return first
+}
+
+// generateWorkers is the effective generation concurrency.
+func (d *Driver) generateWorkers() int {
+	w := d.GenerateConcurrency
+	if w <= 0 {
+		w = defaultGenerateConcurrency
+	}
+	if w > d.GeneratePerTick && d.GeneratePerTick > 0 {
+		w = d.GeneratePerTick
+	}
+	if w < 1 {
+		w = 1
+	}
+	return w
+}
+
+// leanestScope returns the category with the fewest approved, unpublished
+// outputs (nil = any category) together with that count, so generation always
+// tops up the section that is furthest behind.
+func (d *Driver) leanestScope(ctx context.Context) (any, int, error) {
 	cats := d.catOrder
 	if len(cats) == 0 {
 		cats = []string{""}
 	}
-	for generated := 0; generated < d.GeneratePerTick; generated++ {
-		// Find the leanest scope (fewest approved, unpublished outputs).
-		leanest := ""
-		leanestCount := -1
-		for _, c := range cats {
-			n, err := d.approvedStockFor(ctx, c)
-			if err != nil {
-				return err
-			}
-			if leanestCount < 0 || n < leanestCount {
-				leanest, leanestCount = c, n
-			}
-		}
-		if leanestCount >= d.MaxStock {
-			return nil
-		}
-		var catArg any
-		if leanest != "" {
-			catArg = leanest
-		}
-		created, err := d.generateOne(ctx, catArg)
+	leanest := ""
+	leanestCount := -1
+	for _, c := range cats {
+		n, err := d.approvedStockFor(ctx, c)
 		if err != nil {
-			return err
+			return nil, 0, err
 		}
-		if created == 0 {
-			return nil // no eligible articles left in the leanest scope
+		if leanestCount < 0 || n < leanestCount {
+			leanest, leanestCount = c, n
 		}
 	}
-	return nil
+	var arg any
+	if leanest != "" {
+		arg = leanest
+	}
+	return arg, leanestCount, nil
 }
 
 // approvedStockFor counts approved, unpublished, publishable outputs whose
@@ -267,24 +340,50 @@ func (d *Driver) generateOne(ctx context.Context, category any) (int64, error) {
 	if d.Workflow.Generator == nil || (d.generalProfileID <= 0 && len(d.profileByCat) == 0) {
 		return 0, nil
 	}
-	articleID, err := d.nextArticleForGeneration(ctx, d.categoryScope(category))
+	articleID, err := d.claimArticle(ctx, d.categoryScope(category))
 	if err != nil {
 		return 0, err
 	}
 	if articleID == 0 {
 		return 0, nil
 	}
+	defer d.releaseArticle(articleID)
 	profileID := d.profileFor(ctx, articleID)
 	if profileID <= 0 {
 		return 0, nil
 	}
 	outID, err := d.Workflow.Generate(ctx, articleID, profileID)
 	if err != nil {
+		d.genMu.Lock()
 		d.genRetry[articleID] = time.Now().Add(generationRetryBackoff)
+		d.genMu.Unlock()
 		return 0, fmt.Errorf("generate article %d: %w", articleID, err)
 	}
 	d.fitAndApprove(ctx, outID)
 	return outID, nil
+}
+
+// claimArticle picks the next eligible article and marks it in flight, so two
+// concurrent workers never rewrite the same article. Selection is serialised;
+// the model call itself runs outside the lock.
+func (d *Driver) claimArticle(ctx context.Context, scope any) (int64, error) {
+	d.genMu.Lock()
+	defer d.genMu.Unlock()
+	id, err := d.nextArticleForGeneration(ctx, scope)
+	if err != nil || id == 0 {
+		return 0, err
+	}
+	if d.genInFlight == nil {
+		d.genInFlight = map[int64]bool{}
+	}
+	d.genInFlight[id] = true
+	return id, nil
+}
+
+func (d *Driver) releaseArticle(id int64) {
+	d.genMu.Lock()
+	delete(d.genInFlight, id)
+	d.genMu.Unlock()
 }
 
 // profileFor resolves the persona for an article: the profile bound exactly
@@ -347,6 +446,9 @@ func (d *Driver) nextArticleForGeneration(ctx context.Context, scope any) (int64
 		}
 		if retryAt, ok := d.genRetry[id]; ok && time.Now().Before(retryAt) {
 			continue
+		}
+		if d.genInFlight[id] {
+			continue // another worker is already rewriting it
 		}
 		return id, nil
 	}
