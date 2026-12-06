@@ -46,8 +46,9 @@ admin surface is throttled and audited.
 - `content_outputs` now records `model_name` and the generation duration.
 - `deploy/`: the systemd units, start wrapper, tunnel scripts and a
   fresh-install walkthrough the running instance actually uses.
-- Database-backed tests for the automation driver and the HTTP API; coverage of
-  `internal/automation` 0% → 48% and `internal/api/http` 5.6% → 49%.
+- Database-backed tests for the automation driver (including `Run`/`step`) and
+  the HTTP API; coverage of `internal/automation` 0% → 79.7% and
+  `internal/api/http` 5.6% → 49%.
 
 ### Changed
 
