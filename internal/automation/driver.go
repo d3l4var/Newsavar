@@ -12,6 +12,7 @@ import (
 	"time"
 
 	contentapp "github.com/d3l4var/Newsavar/internal/content/application"
+	mediadomain "github.com/d3l4var/Newsavar/internal/media/domain"
 	"github.com/d3l4var/Newsavar/internal/publisher/queue"
 	telegram "github.com/d3l4var/Newsavar/internal/telegram/client"
 
@@ -113,6 +114,7 @@ func (d *Driver) Run(ctx context.Context) error {
 	d.resolveTargets(ctx)
 	d.nextPublish = time.Now()
 	d.nextRedrive = time.Now().Add(d.RedriveInterval)
+	d.retireUnpublishable(ctx)
 	log.Printf("automation: running (publish every %s, target stock %d, generate %d/tick, redrive every %s)", d.PublishInterval, d.MaxStock, d.GeneratePerTick, d.RedriveInterval)
 	ticker := time.NewTicker(d.Tick)
 	defer ticker.Stop()
@@ -467,6 +469,46 @@ func (d *Driver) fitAndApprove(ctx context.Context, outputID int64) {
 		return
 	}
 	log.Printf("automation: approved content_output %d", outputID)
+}
+
+// retireUnpublishable blocks approved outputs that can never be published, so
+// the enqueue loop stops minting a fresh job for them every cadence. Two cases:
+//   - the stored source image violates Telegram's sendPhoto dimension limits
+//     (PHOTO_INVALID_DIMENSIONS is not retryable, so every attempt fails);
+//   - a previous job already failed with that error, which also covers images
+//     whose stored width/height are missing.
+//
+// Blocking is terminal: the output leaves the publishable set and the article
+// stays readable on the site.
+func (d *Driver) retireUnpublishable(ctx context.Context) {
+	tag, err := d.DB.Exec(ctx, `
+		UPDATE content_outputs co
+		SET validation_status='blocked'
+		FROM articles a
+		JOIN source_images si ON si.article_id=a.id
+		WHERE co.article_id=a.id AND co.validation_status='approved'
+		  AND si.width > 0 AND si.height > 0
+		  AND (si.width+si.height > $1
+		       OR GREATEST(si.width,si.height)/LEAST(si.width,si.height) > $2)`,
+		mediadomain.TelegramMaxPhotoDimensionSum, mediadomain.TelegramMaxPhotoAspectRatio)
+	if err != nil {
+		log.Printf("automation: retire oversized outputs: %v", err)
+	} else if n := tag.RowsAffected(); n > 0 {
+		log.Printf("automation: blocked %d output(s) whose image exceeds Telegram photo limits", n)
+	}
+
+	tag, err = d.DB.Exec(ctx, `
+		UPDATE content_outputs co
+		SET validation_status='blocked'
+		WHERE co.validation_status='approved'
+		  AND EXISTS (SELECT 1 FROM telegram_publish_jobs j
+		              WHERE j.content_output_id=co.id
+		                AND j.last_error LIKE '%PHOTO_INVALID_DIMENSIONS%')`)
+	if err != nil {
+		log.Printf("automation: retire photo-rejected outputs: %v", err)
+	} else if n := tag.RowsAffected(); n > 0 {
+		log.Printf("automation: blocked %d output(s) previously rejected with PHOTO_INVALID_DIMENSIONS", n)
+	}
 }
 
 // redriveFailed wakes transport-failed jobs (e.g. a Tor/network blip) after a

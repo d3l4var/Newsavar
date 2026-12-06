@@ -16,7 +16,7 @@ import (
 // redriveFixture inserts one article + approved output + one Telegram channel and
 // returns their ids, so each test can attach jobs to a private pair.
 type redriveFixture struct {
-	outputID, channelID int64
+	articleID, outputID, channelID int64
 }
 
 // newRedriveTestPool connects to the disposable database named by
@@ -72,7 +72,7 @@ func insertRedriveFixture(t *testing.T, pool *pgxpool.Pool) redriveFixture {
 		_, _ = pool.Exec(ctx, `DELETE FROM articles WHERE id=$1`, articleID)
 		_, _ = pool.Exec(ctx, `DELETE FROM sources WHERE id=$1`, sourceID)
 	})
-	return redriveFixture{outputID: outputID, channelID: channelID}
+	return redriveFixture{articleID: articleID, outputID: outputID, channelID: channelID}
 }
 
 func insertJob(t *testing.T, pool *pgxpool.Pool, f redriveFixture, status, lastErr string, age time.Duration) int64 {
