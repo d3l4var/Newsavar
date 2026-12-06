@@ -5,7 +5,7 @@ import (
 	"log"
 	"time"
 
-	"example.com/news-platform/internal/publisher/queue"
+	"github.com/d3l4var/Newsavar/internal/publisher/queue"
 )
 
 type Scheduler struct {

@@ -3,7 +3,7 @@ package domain
 import (
 	"testing"
 
-	mediadomain "example.com/news-platform/internal/media/domain"
+	mediadomain "github.com/d3l4var/Newsavar/internal/media/domain"
 )
 
 func TestValidateForPublishRequiresSourceImage(t *testing.T) {

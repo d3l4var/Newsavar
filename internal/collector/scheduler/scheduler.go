@@ -6,7 +6,7 @@ import (
 	"log"
 	"time"
 
-	collectorservice "example.com/news-platform/internal/collector/service"
+	collectorservice "github.com/d3l4var/Newsavar/internal/collector/service"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 

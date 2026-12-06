@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"time"
 
-	"example.com/news-platform/internal/collector"
-	"example.com/news-platform/internal/collector/domain"
-	mediadomain "example.com/news-platform/internal/media/domain"
+	"github.com/d3l4var/Newsavar/internal/collector"
+	"github.com/d3l4var/Newsavar/internal/collector/domain"
+	mediadomain "github.com/d3l4var/Newsavar/internal/media/domain"
 )
 
 type RunResult struct {

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"example.com/news-platform/internal/content/domain"
+	"github.com/d3l4var/Newsavar/internal/content/domain"
 )
 
 type Article struct {

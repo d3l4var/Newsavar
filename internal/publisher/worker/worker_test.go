@@ -3,8 +3,8 @@ package worker
 import (
 	"context"
 	"errors"
-	"example.com/news-platform/internal/publisher/queue"
-	"example.com/news-platform/internal/telegram/client"
+	"github.com/d3l4var/Newsavar/internal/publisher/queue"
+	"github.com/d3l4var/Newsavar/internal/telegram/client"
 	"strings"
 	"testing"
 	"time"

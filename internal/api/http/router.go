@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	collectorservice "example.com/news-platform/internal/collector/service"
-	contentapp "example.com/news-platform/internal/content/application"
-	"example.com/news-platform/internal/health"
-	"example.com/news-platform/internal/publisher/queue"
+	collectorservice "github.com/d3l4var/Newsavar/internal/collector/service"
+	contentapp "github.com/d3l4var/Newsavar/internal/content/application"
+	"github.com/d3l4var/Newsavar/internal/health"
+	"github.com/d3l4var/Newsavar/internal/publisher/queue"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )

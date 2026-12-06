@@ -2,7 +2,7 @@ package repository
 
 import (
 	"context"
-	"example.com/news-platform/internal/collector/service"
+	"github.com/d3l4var/Newsavar/internal/collector/service"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"time"
 )

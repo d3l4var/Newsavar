@@ -5,7 +5,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	telegram "example.com/news-platform/internal/telegram/client"
+	telegram "github.com/d3l4var/Newsavar/internal/telegram/client"
 )
 
 func TestFitBodyLeavesShortBodiesUntouched(t *testing.T) {

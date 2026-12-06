@@ -2,10 +2,10 @@ package repository
 
 import (
 	"context"
-	"example.com/news-platform/internal/content/application"
-	contentdomain "example.com/news-platform/internal/content/domain"
-	mediadomain "example.com/news-platform/internal/media/domain"
 	"fmt"
+	"github.com/d3l4var/Newsavar/internal/content/application"
+	contentdomain "github.com/d3l4var/Newsavar/internal/content/domain"
+	mediadomain "github.com/d3l4var/Newsavar/internal/media/domain"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 

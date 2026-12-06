@@ -1,4 +1,4 @@
-module example.com/news-platform
+module github.com/d3l4var/Newsavar
 
 go 1.24.0
 

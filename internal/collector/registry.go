@@ -6,7 +6,7 @@ import (
 	"sort"
 	"sync"
 
-	"example.com/news-platform/internal/collector/domain"
+	"github.com/d3l4var/Newsavar/internal/collector/domain"
 )
 
 type Registry struct {

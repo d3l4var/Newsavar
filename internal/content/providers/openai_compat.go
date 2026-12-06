@@ -7,11 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand"
+	"net"
 	"net/http"
 	"strings"
 	"time"
 
-	contentdomain "example.com/news-platform/internal/content/domain"
+	contentdomain "github.com/d3l4var/Newsavar/internal/content/domain"
 )
 
 type OpenAICompatible struct {
@@ -34,6 +36,14 @@ var ErrInvalidJSONOutput = errors.New("model output is not valid JSON")
 // token consumption.
 const maxTokenCeiling = 4096
 
+// maxGenerateAttempts bounds the total tries (truncation retry + transient
+// retries) so a broken provider cannot spin forever.
+const maxGenerateAttempts = 4
+
+// transientBackoff is the base delay between transient-network retries; the
+// jitter keeps a fleet of workers from retrying in lockstep.
+var transientBackoff = time.Second
+
 func (p *OpenAICompatible) Generate(ctx context.Context, systemPrompt, userPrompt string, maxTokens int) (contentdomain.Generation, error) {
 	if p.BaseURL == "" || p.APIKey == "" || p.Model == "" {
 		return contentdomain.Generation{}, fmt.Errorf("AI provider configuration is incomplete")
@@ -44,18 +54,54 @@ func (p *OpenAICompatible) Generate(ctx context.Context, systemPrompt, userPromp
 	}
 	var gen contentdomain.Generation
 	var err error
-	for attempt := 0; attempt < 2; attempt++ {
+	truncationRetried := false
+	for attempt := 0; attempt < maxGenerateAttempts; attempt++ {
 		gen, err = p.generateOnce(ctx, systemPrompt, userPrompt, budget)
 		if err == nil {
 			return gen, nil
 		}
-		if !errors.Is(err, ErrInvalidJSONOutput) || budget >= maxTokenCeiling {
-			return contentdomain.Generation{}, err
+		// Invalid JSON is almost always truncation: retry once with headroom
+		// before failing (a second truncation means the model cannot fit it).
+		if errors.Is(err, ErrInvalidJSONOutput) && !truncationRetried && budget < maxTokenCeiling {
+			truncationRetried = true
+			budget = min(budget*2, maxTokenCeiling)
+			continue
 		}
-		// Invalid JSON is almost always truncation: retry with headroom before failing.
-		budget = min(budget*2, maxTokenCeiling)
+		// Transport blips and provider 5xx are retried with exponential backoff,
+		// mirroring the Telegram publisher path. Without this a single DNS blip or
+		// gateway timeout lost a whole article until the next driver tick.
+		if isTransientProviderError(err) && attempt < maxGenerateAttempts-1 {
+			wait := transientBackoff << attempt
+			wait += time.Duration(rand.Int63n(int64(transientBackoff)))
+			select {
+			case <-time.After(wait):
+			case <-ctx.Done():
+				return contentdomain.Generation{}, ctx.Err()
+			}
+			continue
+		}
+		return contentdomain.Generation{}, err
 	}
 	return contentdomain.Generation{}, err
+}
+
+// isTransientProviderError reports whether an error is worth retrying: network
+// timeouts/refusals, DNS failures, truncated bodies and provider 5xx responses.
+func isTransientProviderError(err error) bool {
+	if err == nil {
+		return false
+	}
+	var ne net.Error
+	if errors.As(err, &ne) && (ne.Timeout() || ne.Temporary()) {
+		return true
+	}
+	msg := err.Error()
+	for _, needle := range []string{"no such host", "connection refused", "connection reset", "i/o timeout", "EOF", "AI provider HTTP 5"} {
+		if strings.Contains(msg, needle) {
+			return true
+		}
+	}
+	return false
 }
 
 func (p *OpenAICompatible) generateOnce(ctx context.Context, systemPrompt, userPrompt string, maxTokens int) (contentdomain.Generation, error) {

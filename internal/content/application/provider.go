@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strings"
 
-	"example.com/news-platform/internal/content/domain"
-	"example.com/news-platform/internal/content/prompt"
+	"github.com/d3l4var/Newsavar/internal/content/domain"
+	"github.com/d3l4var/Newsavar/internal/content/prompt"
 )
 
 type Generator interface {

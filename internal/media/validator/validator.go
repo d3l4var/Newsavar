@@ -16,9 +16,9 @@ import (
 	"strings"
 	"time"
 
-	"example.com/news-platform/internal/media/netpolicy"
+	"github.com/d3l4var/Newsavar/internal/media/netpolicy"
 
-	"example.com/news-platform/internal/media/domain"
+	"github.com/d3l4var/Newsavar/internal/media/domain"
 )
 
 type Result struct{ Image domain.SourceImage }

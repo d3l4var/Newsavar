@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	mediadomain "example.com/news-platform/internal/media/domain"
+	mediadomain "github.com/d3l4var/Newsavar/internal/media/domain"
 )
 
 type Item struct {

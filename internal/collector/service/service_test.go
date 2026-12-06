@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
-	"example.com/news-platform/internal/collector"
-	collectordomain "example.com/news-platform/internal/collector/domain"
-	mediadomain "example.com/news-platform/internal/media/domain"
+	"github.com/d3l4var/Newsavar/internal/collector"
+	collectordomain "github.com/d3l4var/Newsavar/internal/collector/domain"
+	mediadomain "github.com/d3l4var/Newsavar/internal/media/domain"
 )
 
 type fake struct{}

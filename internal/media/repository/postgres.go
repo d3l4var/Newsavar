@@ -4,9 +4,9 @@ import (
 	"context"
 	"fmt"
 
-	"example.com/news-platform/internal/collector/service"
-	mediadomain "example.com/news-platform/internal/media/domain"
-	"example.com/news-platform/internal/media/storage"
+	"github.com/d3l4var/Newsavar/internal/collector/service"
+	mediadomain "github.com/d3l4var/Newsavar/internal/media/domain"
+	"github.com/d3l4var/Newsavar/internal/media/storage"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 

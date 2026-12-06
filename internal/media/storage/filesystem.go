@@ -8,7 +8,7 @@ import (
 	"io"
 	"net/http"
 
-	"example.com/news-platform/internal/media/netpolicy"
+	"github.com/d3l4var/Newsavar/internal/media/netpolicy"
 	"os"
 	"path/filepath"
 	"strings"

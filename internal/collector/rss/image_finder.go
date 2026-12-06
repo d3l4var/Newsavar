@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	mediadomain "example.com/news-platform/internal/media/domain"
+	mediadomain "github.com/d3l4var/Newsavar/internal/media/domain"
 )
 
 var metaImageRE = regexp.MustCompile(`(?is)<meta[^>]+(?:property|name)=["'](?:og:image|twitter:image|twitter:image:src)["'][^>]+content=["']([^"']+)["'][^>]*>`)

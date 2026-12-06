@@ -1,4 +1,4 @@
-# News Platform
+# Newsavar
 
 Production-oriented, low-resource news collection, content reproduction, Telegram publishing, and support platform.
 
@@ -32,6 +32,28 @@ Hermes does not own transactional business state; the Go application and Postgre
 The application assumes an existing Incus container and an already-installed Hermes Agent. Deployment automation for creating Incus or installing Hermes is intentionally excluded from the project scope.
 
 Database migrations are embedded into the Go binary and are applied automatically on startup.
+
+## Development
+
+```bash
+cp .env.example .env          # then fill in DATABASE_URL, ADMIN_TOKEN, ...
+export PATH=/opt/go1.27/bin:$PATH   # any Go >= 1.24 toolchain works
+gofmt -l ./cmd ./internal ./tests   # must print nothing
+go vet ./...
+go test ./...                       # database-backed tests skip without a DSN
+go build -o bin/news-platform ./cmd/server
+```
+
+The PostgreSQL suites (`tests/e2e`, `internal/automation`) are opt-in and need a
+disposable database:
+
+```bash
+export NEWS_PLATFORM_TEST_DATABASE_URL='postgres://news:news@127.0.0.1:5432/newsplatform_test?sslmode=disable'
+go test -count=1 -p 1 ./...
+```
+
+CI (`.github/workflows/ci.yml`) runs gofmt, vet, `go test -race` against a
+PostgreSQL 16 service container, and a build on every push and pull request.
 
 ## Section scope
 

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"unicode"
 
-	mediadomain "example.com/news-platform/internal/media/domain"
+	mediadomain "github.com/d3l4var/Newsavar/internal/media/domain"
 )
 
 var ErrPublishBlocked = errors.New("content is not publishable")

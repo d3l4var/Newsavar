@@ -9,7 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"example.com/news-platform/internal/collector/domain"
+	"github.com/d3l4var/Newsavar/internal/collector/domain"
 )
 
 type SourceRepository struct{ DB *pgxpool.Pool }

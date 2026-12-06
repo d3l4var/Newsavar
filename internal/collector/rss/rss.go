@@ -14,9 +14,9 @@ import (
 	"strings"
 	"time"
 
-	collectordomain "example.com/news-platform/internal/collector/domain"
-	mediadomain "example.com/news-platform/internal/media/domain"
-	"example.com/news-platform/internal/media/netpolicy"
+	collectordomain "github.com/d3l4var/Newsavar/internal/collector/domain"
+	mediadomain "github.com/d3l4var/Newsavar/internal/media/domain"
+	"github.com/d3l4var/Newsavar/internal/media/netpolicy"
 )
 
 type Config struct {

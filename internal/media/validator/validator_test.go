@@ -11,7 +11,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"example.com/news-platform/internal/media/domain"
+	"github.com/d3l4var/Newsavar/internal/media/domain"
 )
 
 func TestValidateRemote(t *testing.T) {

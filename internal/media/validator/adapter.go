@@ -2,8 +2,8 @@ package validator
 
 import (
 	"context"
-	collectservice "example.com/news-platform/internal/collector/service"
-	"example.com/news-platform/internal/media/domain"
+	collectservice "github.com/d3l4var/Newsavar/internal/collector/service"
+	"github.com/d3l4var/Newsavar/internal/media/domain"
 )
 
 type ServiceAdapter struct{ Validator }

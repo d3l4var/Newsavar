@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"example.com/news-platform/internal/database"
+	"github.com/d3l4var/Newsavar/internal/database"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )

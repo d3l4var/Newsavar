@@ -11,9 +11,9 @@ import (
 	"log"
 	"time"
 
-	contentapp "example.com/news-platform/internal/content/application"
-	"example.com/news-platform/internal/publisher/queue"
-	telegram "example.com/news-platform/internal/telegram/client"
+	contentapp "github.com/d3l4var/Newsavar/internal/content/application"
+	"github.com/d3l4var/Newsavar/internal/publisher/queue"
+	telegram "github.com/d3l4var/Newsavar/internal/telegram/client"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
