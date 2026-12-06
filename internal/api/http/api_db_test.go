@@ -253,3 +253,30 @@ func min(a, b int) int {
 	}
 	return b
 }
+
+// TestAdminQueueHealthEndpoint: the 24h summary is admin surface, so it needs the
+// token, and it must report the operational numbers the dashboard reads.
+func TestAdminQueueHealthEndpoint(t *testing.T) {
+	pool := apiTestPool(t)
+	h := newTestRouter(t, pool)
+
+	rec := do(t, h, http.MethodGet, "/api/v1/admin/health/queue", nil, nil)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("anonymous call = %d, want 401", rec.Code)
+	}
+
+	rec = do(t, h, http.MethodGet, "/api/v1/admin/health/queue", nil, map[string]string{"X-Admin-Token": "test-admin-token"})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("authorized call = %d (%s)", rec.Code, rec.Body.String())
+	}
+	var out map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode: %v (%q)", err, rec.Body.String())
+	}
+	for _, k := range []string{"published_24h", "failed_24h", "attempt_failures_24h", "superseded_24h", "retry_wait_now", "failed_now",
+		"generation_p50_seconds", "generation_p90_seconds", "approved_stock", "publish_success_rate_24h"} {
+		if _, ok := out[k]; !ok {
+			t.Fatalf("missing %q in %v", k, out)
+		}
+	}
+}

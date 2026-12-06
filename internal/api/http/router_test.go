@@ -25,6 +25,7 @@ func TestIsProtectedRoute(t *testing.T) {
 		{http.MethodPost, "/api/v1/admin/sources/1/toggle", true},
 		{http.MethodDelete, "/api/v1/admin/articles/1", true},
 		{http.MethodPost, "/api/v1/admin/queue/retry", true},
+		{http.MethodGet, "/api/v1/admin/health/queue", true},
 	}
 	for _, c := range cases {
 		r := httptest.NewRequest(c.method, c.path, nil)

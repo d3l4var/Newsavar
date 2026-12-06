@@ -143,6 +143,52 @@ func NewRouter(d Dependencies) http.Handler {
 		}
 		jsonOut(w, http.StatusOK, m)
 	})
+	// 24h operational summary for the admin dashboard: what the pipeline did,
+	// not just what is queued right now.
+	mux.HandleFunc("GET /api/v1/admin/health/queue", func(w http.ResponseWriter, r *http.Request) {
+		var out struct {
+			Published24h   int64   `json:"published_24h"`
+			Failed24h      int64   `json:"failed_24h"`
+			AttemptFails   int64   `json:"attempt_failures_24h"`
+			Superseded24h  int64   `json:"superseded_24h"`
+			RetryWaitNow   int64   `json:"retry_wait_now"`
+			FailedNow      int64   `json:"failed_now"`
+			LastPublishAt  *string `json:"last_publish_at"`
+			GenP50Seconds  float64 `json:"generation_p50_seconds"`
+			GenP90Seconds  float64 `json:"generation_p90_seconds"`
+			GenSamples24h  int64   `json:"generation_samples_24h"`
+			ApprovedStock  int64   `json:"approved_stock"`
+			PublishSuccess float64 `json:"publish_success_rate_24h"`
+		}
+		err := d.DB.QueryRow(r.Context(), `
+			SELECT
+			  (SELECT count(*) FROM telegram_publish_jobs WHERE status='published' AND published_at > now() - interval '24 hours'),
+			  (SELECT count(*) FROM telegram_publish_jobs WHERE status='failed' AND updated_at > now() - interval '24 hours'),
+			  (SELECT count(*) FROM publish_attempts WHERE status='failed' AND created_at > now() - interval '24 hours'),
+			  (SELECT count(*) FROM telegram_publish_jobs WHERE status='superseded' AND updated_at > now() - interval '24 hours'),
+			  (SELECT count(*) FROM telegram_publish_jobs WHERE status='retry_wait'),
+			  (SELECT count(*) FROM telegram_publish_jobs WHERE status='failed'),
+			  (SELECT max(published_at)::text FROM telegram_publish_jobs WHERE status='published'),
+			  COALESCE((SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM (generation_finished_at-generation_started_at)))
+			            FROM content_outputs WHERE generation_started_at IS NOT NULL AND created_at > now() - interval '24 hours'), 0),
+			  COALESCE((SELECT percentile_cont(0.9) WITHIN GROUP (ORDER BY extract(epoch FROM (generation_finished_at-generation_started_at)))
+			            FROM content_outputs WHERE generation_started_at IS NOT NULL AND created_at > now() - interval '24 hours'), 0),
+			  (SELECT count(*) FROM content_outputs WHERE generation_started_at IS NOT NULL AND created_at > now() - interval '24 hours'),
+			  (SELECT count(*) FROM content_outputs co
+			     WHERE co.validation_status='approved'
+			       AND NOT EXISTS (SELECT 1 FROM telegram_publish_jobs j WHERE j.content_output_id=co.id
+			                       AND j.status IN ('scheduled','ready','processing','retry_wait','published')))
+		`).Scan(&out.Published24h, &out.Failed24h, &out.AttemptFails, &out.Superseded24h, &out.RetryWaitNow, &out.FailedNow,
+			&out.LastPublishAt, &out.GenP50Seconds, &out.GenP90Seconds, &out.GenSamples24h, &out.ApprovedStock)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		if total := out.Published24h + out.Failed24h; total > 0 {
+			out.PublishSuccess = float64(out.Published24h) / float64(total)
+		}
+		jsonOut(w, http.StatusOK, out)
+	})
 	mux.HandleFunc("GET /api/v1/articles", articles(d.DB))
 	mux.HandleFunc("GET /api/v1/articles/{id}", articleDetail(d.DB))
 	mux.HandleFunc("GET /api/v1/publications", recentPublications(d.DB))
@@ -310,11 +356,17 @@ func adminAuth(next http.Handler) http.Handler {
 // isProtectedRoute reports whether a request mutates platform state. Reads are
 // always public; the support ticket form is the only anonymous write.
 func isProtectedRoute(r *http.Request) bool {
+	p := r.URL.Path
+	// Everything under /api/v1/admin/ is admin surface, whatever the method:
+	// treating GET as public would expose admin reads (queue health, audit
+	// trail) to anonymous callers.
+	if strings.HasPrefix(p, "/api/v1/admin/") {
+		return true
+	}
 	switch r.Method {
 	case http.MethodGet, http.MethodHead, http.MethodOptions:
 		return false
 	}
-	p := r.URL.Path
 	if p == "/api/v1/support/tickets" {
 		return false
 	}
