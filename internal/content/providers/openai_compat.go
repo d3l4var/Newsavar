@@ -24,7 +24,7 @@ type OpenAICompatible struct {
 }
 
 func NewOpenAICompatible(baseURL, apiKey, model string) *OpenAICompatible {
-	return &OpenAICompatible{BaseURL: strings.TrimRight(baseURL, "/"), APIKey: strings.TrimSpace(apiKey), Model: strings.TrimSpace(model), HTTP: &http.Client{Timeout: 60 * time.Second}}
+	return &OpenAICompatible{BaseURL: strings.TrimRight(baseURL, "/"), APIKey: strings.TrimSpace(apiKey), Model: strings.TrimSpace(model), HTTP: &http.Client{Timeout: providerTimeout}}
 }
 
 // ErrInvalidJSONOutput reports a model response that is not a parseable JSON object.
@@ -44,11 +44,15 @@ const maxGenerateAttempts = 4
 // jitter keeps a fleet of workers from retrying in lockstep.
 var transientBackoff = time.Second
 
+// The provider runs a reasoning model: a real Persian rewrite spends ~2500 of
+// its ~3000 completion tokens on reasoning and takes ~140s end to end, so a 60s
+// client timeout failed every single generation.
+var providerTimeout = 200 * time.Second
+
 // generateBudget bounds the whole Generate call (all attempts together) when the
-// caller supplied no deadline. Without it, four attempts against a provider that
-// hangs until the 60s client timeout would stall the single-threaded driver for
-// over four minutes; with it, retries only happen while time remains.
-var generateBudget = 90 * time.Second
+// caller supplied no deadline, so one slow article cannot stall the driver for
+// attempts x timeout.
+var generateBudget = 300 * time.Second
 
 func (p *OpenAICompatible) Generate(ctx context.Context, systemPrompt, userPrompt string, maxTokens int) (contentdomain.Generation, error) {
 	if p.BaseURL == "" || p.APIKey == "" || p.Model == "" {
