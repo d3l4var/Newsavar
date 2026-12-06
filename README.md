@@ -122,7 +122,7 @@ The PostgreSQL E2E harness is opt-in and must point at a disposable database:
 
 ```bash
 export NEWS_PLATFORM_TEST_DATABASE_URL='postgres://...'
-./scripts/run-e2e.sh
+make e2e            # go test -race -p 1 ./...  (needs the DSN above)
 ```
 
 The harness uses mock HTTP servers for the source feed, source image, AI provider, and Telegram API. It does not contact real external providers.

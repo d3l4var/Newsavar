@@ -16,7 +16,8 @@ import (
 // redriveFixture inserts one article + approved output + one Telegram channel and
 // returns their ids, so each test can attach jobs to a private pair.
 type redriveFixture struct {
-	articleID, outputID, channelID int64
+	sourceID, articleID, outputID, channelID int64
+	category                                 string
 }
 
 // newRedriveTestPool connects to the disposable database named by
@@ -46,7 +47,8 @@ func insertRedriveFixture(t *testing.T, pool *pgxpool.Pool) redriveFixture {
 	ctx := context.Background()
 	tag := fmt.Sprintf("%d", time.Now().UnixNano())
 	var sourceID, articleID, profileID, outputID, channelID int64
-	if err := pool.QueryRow(ctx, `INSERT INTO sources(slug,name,kind) VALUES($1,'Redrive Test','rss') RETURNING id`, "redrive-test-"+tag).Scan(&sourceID); err != nil {
+	category := "test-scope-" + tag
+	if err := pool.QueryRow(ctx, `INSERT INTO sources(slug,name,kind,category) VALUES($1,'Redrive Test','rss',$2) RETURNING id`, "redrive-test-"+tag, category).Scan(&sourceID); err != nil {
 		t.Fatalf("insert source: %v", err)
 	}
 	if err := pool.QueryRow(ctx, `INSERT INTO articles(source_id,external_id,url,title,body,source_image_url,content_hash)
@@ -55,6 +57,13 @@ func insertRedriveFixture(t *testing.T, pool *pgxpool.Pool) redriveFixture {
 	}
 	if err := pool.QueryRow(ctx, `INSERT INTO content_profiles(name,system_prompt,user_prompt) VALUES($1,'s','u') RETURNING id`, "redrive-profile-"+tag).Scan(&profileID); err != nil {
 		t.Fatalf("insert profile: %v", err)
+	}
+	// enqueueNext only considers outputs whose article has a validated local
+	// image, so the fixture always carries one.
+	if _, err := pool.Exec(ctx, `INSERT INTO source_images(article_id,source_url,local_path,mime_type,width,height,sha256,caption,credit_source,validated_at)
+		VALUES($1,'https://example.test/i.jpg','/tmp/i.jpg','image/jpeg',1200,800,'fixture','','',now())
+		ON CONFLICT (article_id) DO NOTHING`, articleID); err != nil {
+		t.Fatalf("insert fixture image: %v", err)
 	}
 	if err := pool.QueryRow(ctx, `INSERT INTO content_outputs(article_id,profile_id,version,title,body,source_image_url,validation_status)
 		VALUES($1,$2,1,'t','b','https://example.test/i.jpg','approved') RETURNING id`, articleID, profileID).Scan(&outputID); err != nil {
@@ -72,7 +81,7 @@ func insertRedriveFixture(t *testing.T, pool *pgxpool.Pool) redriveFixture {
 		_, _ = pool.Exec(ctx, `DELETE FROM articles WHERE id=$1`, articleID)
 		_, _ = pool.Exec(ctx, `DELETE FROM sources WHERE id=$1`, sourceID)
 	})
-	return redriveFixture{articleID: articleID, outputID: outputID, channelID: channelID}
+	return redriveFixture{sourceID: sourceID, articleID: articleID, outputID: outputID, channelID: channelID, category: category}
 }
 
 func insertJob(t *testing.T, pool *pgxpool.Pool, f redriveFixture, status, lastErr string, age time.Duration) int64 {

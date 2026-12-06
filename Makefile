@@ -1,12 +1,17 @@
 PROJECT := news-platform
 
-.PHONY: fmt test build run check verify-incus
+.PHONY: fmt test test-db build run check e2e
 
 fmt:
 	gofmt -w ./cmd ./internal ./tests
 
 test:
 	go test ./...
+
+# Database-backed suites (tests/e2e, internal/automation) need a disposable DB.
+test-db:
+	@: "$${NEWS_PLATFORM_TEST_DATABASE_URL:?set NEWS_PLATFORM_TEST_DATABASE_URL}"
+	go test -race -count=1 -p 1 ./...
 
 build:
 	mkdir -p bin
@@ -17,8 +22,4 @@ run:
 
 check: fmt test build
 
-verify-incus:
-	./scripts/verify-incus.sh
-
-e2e:
-	NEWS_PLATFORM_TEST_DATABASE_URL="$${NEWS_PLATFORM_TEST_DATABASE_URL}" ./scripts/run-e2e.sh
+e2e: test-db
