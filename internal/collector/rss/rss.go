@@ -1,6 +1,7 @@
 package rss
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -13,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"golang.org/x/text/encoding/charmap"
 
 	collectordomain "github.com/d3l4var/Newsavar/internal/collector/domain"
 	mediadomain "github.com/d3l4var/Newsavar/internal/media/domain"
@@ -158,7 +161,12 @@ func (c *Collector) Collect(ctx context.Context) ([]collectordomain.Item, error)
 		return nil, err
 	}
 	var f feed
-	if err := xml.Unmarshal(data, &f); err != nil {
+	// Many feeds still declare a single-byte charset (ISO-8859-1, windows-1252).
+	// encoding/xml refuses to parse those without a CharsetReader, which showed
+	// up as 848 failed collector runs on this instance.
+	dec := xml.NewDecoder(bytes.NewReader(data))
+	dec.CharsetReader = charsetReader
+	if err := dec.Decode(&f); err != nil {
 		return nil, fmt.Errorf("parse RSS: %w", err)
 	}
 	out := make([]collectordomain.Item, 0, len(f.Channel.Items))
@@ -299,4 +307,20 @@ func widthFromURL(u string) int {
 		}
 	}
 	return 0
+}
+
+// charsetReader decodes the single-byte charsets that RSS feeds still declare.
+// encoding/xml calls it for any encoding other than UTF-8; without it the whole
+// feed is rejected.
+func charsetReader(charset string, input io.Reader) (io.Reader, error) {
+	switch strings.ToLower(strings.TrimSpace(charset)) {
+	case "iso-8859-1", "iso8859-1", "latin1", "latin-1":
+		return charmap.ISO8859_1.NewDecoder().Reader(input), nil
+	case "windows-1252", "cp1252":
+		return charmap.Windows1252.NewDecoder().Reader(input), nil
+	case "us-ascii", "ascii", "utf-8", "utf8":
+		return input, nil
+	default:
+		return nil, fmt.Errorf("unsupported feed charset %q", charset)
+	}
 }

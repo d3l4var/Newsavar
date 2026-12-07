@@ -101,3 +101,35 @@ func TestParseFeedTime(t *testing.T) {
 		t.Fatal("expected error for garbage input")
 	}
 }
+
+// TestParseFeedWithLatin1Charset: feeds that declare ISO-8859-1 were rejected
+// outright ("encoding ... declared but Decoder.CharsetReader is nil"), which was
+// the single largest source of failed collector runs on this instance.
+func TestParseFeedWithLatin1Charset(t *testing.T) {
+	body := []byte("<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?>\n" +
+		"<rss version=\"2.0\" xmlns:media=\"http://search.yahoo.com/mrss/\"><channel><title>Caf\xe9</title>" +
+		"<item><title>Cr\xe8me br\xfbl\xe9e</title><link>https://example.test/a</link>" +
+		"<description>na\xefve</description>" +
+		"<media:content url=\"https://example.test/i.jpg\" type=\"image/jpeg\" width=\"1200\" height=\"630\"/></item>" +
+		"</channel></rss>")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/rss+xml; charset=ISO-8859-1")
+		_, _ = w.Write(body)
+	}))
+	defer srv.Close()
+
+	c, err := New(Config{Name: "latin1", FeedURL: srv.URL, HTTPClient: srv.Client(), MaxBody: 1 << 20, AllowPrivateHosts: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	items, err := c.Collect(context.Background())
+	if err != nil {
+		t.Fatalf("Fetch: %v", err)
+	}
+	if len(items) != 1 {
+		t.Fatalf("items = %d, want 1", len(items))
+	}
+	if items[0].Title != "Crème brûlée" {
+		t.Fatalf("title = %q, want the decoded Latin-1 text", items[0].Title)
+	}
+}
