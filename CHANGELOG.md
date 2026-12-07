@@ -8,6 +8,10 @@ Structural cleanup after the v0.2.0 review.
 
 ### Added
 
+- `internal/supervisor`: the publisher worker, both schedulers and the automation
+  driver are restarted when they exit unexpectedly, and `/health` reports
+  `{"components":{"ok":…,"down":[…]}}` — a dead component now degrades the status
+  instead of leaving a green light over a stopped worker.
 - `GET /api/v1/admin/health/queue`: 24h operational summary (published, failed,
   superseded, retry depth, last publish, generation p50/p90, approved stock,
   publish success rate).
