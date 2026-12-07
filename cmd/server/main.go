@@ -31,6 +31,7 @@ import (
 	"github.com/d3l4var/Newsavar/internal/publisher/worker"
 	"github.com/d3l4var/Newsavar/internal/retention"
 	scheduler "github.com/d3l4var/Newsavar/internal/scheduler"
+	"github.com/d3l4var/Newsavar/internal/supervisor"
 	telegram "github.com/d3l4var/Newsavar/internal/telegram/client"
 )
 
@@ -139,26 +140,17 @@ func main() {
 	// Stamped by the publisher worker on every loop; /health reports it as stale
 	// when the worker has stopped ticking.
 	workerHeartbeat := &atomic.Int64{}
+	// Long-running components are supervised: if one returns on its own it is
+	// restarted and /health reports it as down in the meantime.
+	sup := supervisor.New()
 	if os.Getenv("TELEGRAM_BOT_TOKEN") != "" {
 		w := worker.Worker{Store: q, Telegram: tg, ClientFor: newTelegramClient, Content: content, WorkerID: os.Getenv("HOSTNAME"), Lease: 2 * time.Minute, Poll: 2 * time.Second, Heartbeat: workerHeartbeat}
-		go func() {
-			if e := w.Run(ctx); e != nil && e != context.Canceled {
-				log.Printf("publisher worker stopped: %v", e)
-			}
-		}()
+		sup.Go(ctx, "publisher-worker", w.Run)
 	}
-	go func() {
-		s := scheduler.Scheduler{Queue: q, Lease: 2 * time.Minute, Interval: 15 * time.Second}
-		if e := s.Run(ctx); e != nil && e != context.Canceled {
-			log.Printf("publisher scheduler stopped: %v", e)
-		}
-	}()
-	go func() {
-		s := collectorscheduler.Scheduler{DB: pool, Service: collectorSvc, WorkerID: os.Getenv("HOSTNAME"), Lease: 16 * time.Minute, Interval: 15 * time.Second, Batch: 6, Concurrency: 4}
-		if e := s.Run(ctx); e != nil && e != context.Canceled {
-			log.Printf("collector scheduler stopped: %v", e)
-		}
-	}()
+	sched := scheduler.Scheduler{Queue: q, Lease: 2 * time.Minute, Interval: 15 * time.Second}
+	sup.Go(ctx, "publisher-scheduler", sched.Run)
+	collectorSched := collectorscheduler.Scheduler{DB: pool, Service: collectorSvc, WorkerID: os.Getenv("HOSTNAME"), Lease: 16 * time.Minute, Interval: 15 * time.Second, Batch: 6, Concurrency: 4}
+	sup.Go(ctx, "collector-scheduler", collectorSched.Run)
 	// Retention: keep the platform light under unattended running. Prunes
 	// old articles (and their outputs, jobs, images and media files) beyond
 	// the per-source cap, plus aged collector/publish history. All knobs are
@@ -201,13 +193,9 @@ func main() {
 				driver.MaxTotalStock = n
 			}
 		}
-		go func() {
-			if e := driver.Run(ctx); e != nil && e != context.Canceled {
-				log.Printf("automation driver stopped: %v", e)
-			}
-		}()
+		sup.Go(ctx, "automation-driver", driver.Run)
 	}
-	srv := &http.Server{Addr: cfg.HTTPAddr, Handler: httpapi.NewRouter(httpapi.Dependencies{DB: pool, Collector: collectorSvc, Workflow: workflowPersistence, Queue: q, Health: health.Options{DB: pool, MediaDir: cfg.MediaDir, WorkerHeartbeat: workerHeartbeat}}), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
+	srv := &http.Server{Addr: cfg.HTTPAddr, Handler: httpapi.NewRouter(httpapi.Dependencies{DB: pool, Collector: collectorSvc, Workflow: workflowPersistence, Queue: q, Health: health.Options{DB: pool, MediaDir: cfg.MediaDir, WorkerHeartbeat: workerHeartbeat, Components: sup}}), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
 	go func() {
 		<-ctx.Done()
 		sdCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

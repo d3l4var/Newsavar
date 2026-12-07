@@ -22,12 +22,18 @@ const (
 	defaultWorkerStale   = 5 * time.Minute
 )
 
+// ComponentReporter reports which supervised components are not running.
+type ComponentReporter interface {
+	Down() []string
+}
+
 // Options configures the checks. Zero values fall back to the defaults; a nil
 // pool or empty MediaDir simply skips that check.
 type Options struct {
 	DB              *pgxpool.Pool
 	MediaDir        string
-	WorkerHeartbeat *atomic.Int64 // unix seconds of the last publisher tick
+	WorkerHeartbeat *atomic.Int64     // unix seconds of the last publisher tick
+	Components      ComponentReporter // supervised long-running components
 	MinFreeBytes    int64
 	MaxFailedJobs   int64
 	WorkerStale     time.Duration
@@ -43,17 +49,23 @@ type queueReport struct {
 	Failed int64 `json:"failed"`
 }
 
+type componentsReport struct {
+	OK   bool     `json:"ok"`
+	Down []string `json:"down"`
+}
+
 type workerReport struct {
 	OK              bool  `json:"ok"`
 	LastTickSeconds int64 `json:"last_tick_seconds_ago"`
 }
 
 type report struct {
-	Status   string        `json:"status"`
-	Database string        `json:"database"`
-	Disk     *diskReport   `json:"disk,omitempty"`
-	Queue    *queueReport  `json:"queue,omitempty"`
-	Worker   *workerReport `json:"worker,omitempty"`
+	Status     string            `json:"status"`
+	Database   string            `json:"database"`
+	Disk       *diskReport       `json:"disk,omitempty"`
+	Queue      *queueReport      `json:"queue,omitempty"`
+	Worker     *workerReport     `json:"worker,omitempty"`
+	Components *componentsReport `json:"components,omitempty"`
 }
 
 // Handler serves /health. It returns 503 only when the database is unreachable:
@@ -104,6 +116,11 @@ func Handler(o Options) http.HandlerFunc {
 			ok := last > 0 && age <= o.WorkerStale
 			rep.Worker = &workerReport{OK: ok, LastTickSeconds: int64(age.Seconds())}
 			degraded = degraded || !ok
+		}
+		if o.Components != nil {
+			down := o.Components.Down()
+			rep.Components = &componentsReport{OK: len(down) == 0, Down: down}
+			degraded = degraded || len(down) > 0
 		}
 		if degraded {
 			rep.Status = "degraded"

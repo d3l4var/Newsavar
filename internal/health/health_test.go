@@ -115,3 +115,40 @@ func TestHealthFailsWhenDatabaseIsDown(t *testing.T) {
 		t.Fatalf("report = %+v", rep)
 	}
 }
+
+type fakeComponents struct{ down []string }
+
+func (f fakeComponents) Down() []string { return f.down }
+
+// TestHealthDegradedWhenComponentIsDown: a supervised component that died must
+// turn /health into "degraded" instead of leaving the operator with a green
+// light over a dead worker.
+func TestHealthDegradedWhenComponentIsDown(t *testing.T) {
+	pool := healthTestPool(t)
+	rec := httptest.NewRecorder()
+	Handler(Options{
+		DB:         pool,
+		MediaDir:   t.TempDir(),
+		Components: fakeComponents{down: []string{"publisher-worker"}},
+	})(rec, httptest.NewRequest(http.MethodGet, "/health", nil))
+
+	rep := decode(t, rec)
+	if rep.Status != "degraded" {
+		t.Fatalf("status = %q, want degraded", rep.Status)
+	}
+	if rep.Components == nil || rep.Components.OK || len(rep.Components.Down) != 1 {
+		t.Fatalf("components = %+v", rep.Components)
+	}
+}
+
+// TestHealthOKWhenComponentsRun keeps the happy path honest.
+func TestHealthOKWhenComponentsRun(t *testing.T) {
+	pool := healthTestPool(t)
+	rec := httptest.NewRecorder()
+	Handler(Options{DB: pool, MediaDir: t.TempDir(), Components: fakeComponents{}})(rec, httptest.NewRequest(http.MethodGet, "/health", nil))
+
+	rep := decode(t, rec)
+	if rep.Status != "ok" || rep.Components == nil || !rep.Components.OK {
+		t.Fatalf("report = %+v", rep)
+	}
+}
