@@ -26,6 +26,13 @@ Structural cleanup after the v0.2.0 review.
 
 ### Fixed
 
+- Feeds that declare a single-byte charset (ISO-8859-1, windows-1252) were
+  rejected outright by encoding/xml — 848 failed collector runs and 49 schedules
+  stuck at `last_status='failed'`. The collector now supplies a CharsetReader.
+- Retention never deleted a media file: it read `articles.source_image_path`, a
+  legacy column that is NULL on every row, and only considered files of rows
+  pruned in the same pass. It now reads `source_images.local_path` and sweeps
+  unreferenced files (2435 files / 609 MB reclaimed on the first pass).
 - Admin reads were public: `isProtectedRoute` treated every GET as anonymous, so
   `/api/v1/admin/...` was reachable without a token.
 - Retention swallowed media-deletion errors, letting orphaned files accumulate
