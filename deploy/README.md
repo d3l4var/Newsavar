@@ -9,6 +9,7 @@ Layout:
 deploy/
   systemd/news-platform.service   unit for the application
   systemd/news-tunnel.service     unit for the public tunnel (optional)
+  systemd/dns-pin.service         pins the container DNS to the fast resolver
   scripts/start_news_platform.sh  wrapper: loads .env, pins the Telegram proxy
   scripts/run_lhr_tunnel.sh       localhost.run tunnel with health-check restart
   scripts/public_url.sh           prints the current public URL
@@ -51,6 +52,10 @@ systemctl daemon-reload && systemctl enable --now news-platform
   because the wrapper writes `var/media`. A hardened variant (dedicated `news`
   user, `ProtectSystem=strict`, `ReadWritePaths=/srv/news-platform/var`) is
   recommended once the media path is owned by that user.
+- `dns-pin.service` exists because the Incus link DNS includes a dead IPv6
+  server; systemd-resolved spends its per-server timeout on it, which turned
+  every lookup into seconds and stalled startup. The unit pins the bridge
+  resolver first and the host resolver second.
 - The tunnel is optional and only needed for a public URL; it restarts itself
   with a fresh hostname after three failed `/health` probes. Read the current
   URL with `deploy/scripts/public_url.sh`, never cache it.

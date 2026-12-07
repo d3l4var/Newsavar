@@ -152,3 +152,28 @@ func TestHealthOKWhenComponentsRun(t *testing.T) {
 		t.Fatalf("report = %+v", rep)
 	}
 }
+
+// TestPublishHealthy covers the check that catches a broken Telegram path: work
+// waiting plus no publish for longer than the cadence.
+func TestPublishHealthy(t *testing.T) {
+	now := time.Now()
+	fresh := now.Add(-2 * time.Minute)
+	old := now.Add(-2 * time.Hour)
+	cases := []struct {
+		name    string
+		pending int64
+		last    *time.Time
+		want    bool
+	}{
+		{"idle pipeline with old publish", 0, &old, true},
+		{"idle pipeline, never published", 0, nil, true},
+		{"work waiting, recent publish", 3, &fresh, true},
+		{"work waiting, stale publish", 3, &old, false},
+		{"work waiting, never published", 3, nil, false},
+	}
+	for _, c := range cases {
+		if got := publishHealthy(c.pending, c.last, 30*time.Minute, now); got != c.want {
+			t.Errorf("%s: publishHealthy = %v, want %v", c.name, got, c.want)
+		}
+	}
+}

@@ -1,0 +1,19 @@
+[Unit]
+Description=Pin the container DNS to the fast Incus resolver
+Documentation=The link DNS from Incus DHCP includes a dead IPv6 server; systemd-resolved
+    then spends its per-server timeout on it before reaching a working one, which
+    turned every lookup into 2-20s and stalled application startup.
+After=network-online.target systemd-resolved.service
+Wants=network-online.target
+Before=news-platform.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# 10.39.99.1 is the host resolver (slow but authoritative for the ISP network);
+# fd42:...::1 is the Incus bridge resolver, which answers in single-digit ms.
+ExecStart=/usr/bin/resolvectl dns eth0 fd42:1178:4b77:f4ae::1 10.39.99.1
+ExecStartPost=/usr/bin/resolvectl flush-caches
+
+[Install]
+WantedBy=multi-user.target

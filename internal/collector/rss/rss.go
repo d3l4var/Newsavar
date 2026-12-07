@@ -33,11 +33,23 @@ type Config struct {
 
 type Collector struct{ cfg Config }
 
+// newValidationTimeout bounds the URL validation done at construction. Without
+// it a hung resolver blocked startup for minutes (4m39s measured with 59
+// sources and a broken DNS stub).
+const newValidationTimeout = 10 * time.Second
+
 func New(cfg Config) (*Collector, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), newValidationTimeout)
+	defer cancel()
+	return NewWithContext(ctx, cfg)
+}
+
+// NewWithContext is New with a caller-supplied deadline for the SSRF/DNS check.
+func NewWithContext(ctx context.Context, cfg Config) (*Collector, error) {
 	if strings.TrimSpace(cfg.Name) == "" || strings.TrimSpace(cfg.FeedURL) == "" {
 		return nil, fmt.Errorf("rss collector name and feed URL are required")
 	}
-	if err := netpolicy.ValidateURL(context.Background(), cfg.FeedURL, cfg.AllowPrivateHosts); err != nil {
+	if err := netpolicy.ValidateURL(ctx, cfg.FeedURL, cfg.AllowPrivateHosts); err != nil {
 		return nil, fmt.Errorf("invalid feed URL: %w", err)
 	}
 	if cfg.HTTPClient == nil {

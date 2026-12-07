@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -34,6 +35,9 @@ import (
 	"github.com/d3l4var/Newsavar/internal/supervisor"
 	telegram "github.com/d3l4var/Newsavar/internal/telegram/client"
 )
+
+// feedSource is one enabled RSS source read from the database.
+type feedSource struct{ slug, feed string }
 
 func main() {
 	cfg := config.Load()
@@ -65,28 +69,61 @@ func main() {
 		if err != nil {
 			log.Fatalf("rss sources: %v", err)
 		}
+		var feeds []feedSource
 		for rows.Next() {
-			var slug, feed string
-			if err := rows.Scan(&slug, &feed); err != nil {
+			var f feedSource
+			if err := rows.Scan(&f.slug, &f.feed); err != nil {
 				rows.Close()
 				log.Fatalf("rss source row: %v", err)
 			}
-			if _, exists := registry.Get(slug); exists {
-				continue
-			}
-			c, e := rss.New(rss.Config{Name: slug, FeedURL: feed, AllowPageImageFallback: true})
-			if e != nil {
-				// One unreachable or DNS-poisoned feed must never take the whole
-				// platform down (ADR-003): skip the source, keep the rest running.
-				log.Printf("rss collector %s skipped: %v", slug, e)
-				continue
-			}
-			if e = registry.Register(c); e != nil {
-				log.Printf("rss collector %s not registered: %v", slug, e)
-			}
+			feeds = append(feeds, f)
 		}
 		rows.Close()
 		cancel()
+		// Validate concurrently. Each source costs a DNS lookup, and doing that
+		// sequentially turned a broken resolver into a multi-minute startup
+		// (4m39s for 59 sources) during which the HTTP server was not listening.
+		var (
+			wg        sync.WaitGroup
+			skippedMu sync.Mutex
+			skipped   []feedSource
+		)
+		sem := make(chan struct{}, 16)
+		for _, f := range feeds {
+			if _, exists := registry.Get(f.slug); exists {
+				continue
+			}
+			sem <- struct{}{}
+			wg.Add(1)
+			go func(f feedSource) {
+				defer wg.Done()
+				defer func() { <-sem }()
+				vctx, vcancel := context.WithTimeout(ctx, 5*time.Second)
+				defer vcancel()
+				c, e := rss.NewWithContext(vctx, rss.Config{Name: f.slug, FeedURL: f.feed, AllowPageImageFallback: true})
+				if e != nil {
+					// One unreachable or DNS-poisoned feed must never take the
+					// whole platform down (ADR-003): skip it, keep the rest.
+					// A resolver blip at boot used to drop the source until the
+					// next restart, so remember it for the retry loop below.
+					log.Printf("rss collector %s skipped: %v", f.slug, e)
+					skippedMu.Lock()
+					skipped = append(skipped, f)
+					skippedMu.Unlock()
+					return
+				}
+				if e := registry.Register(c); e != nil {
+					log.Printf("rss collector %s not registered: %v", f.slug, e)
+				}
+			}(f)
+		}
+		wg.Wait()
+		// Retry the sources whose DNS lookup failed at boot: the resolver is
+		// flaky here, and dropping a source until the next restart loses feeds
+		// that are perfectly reachable a minute later.
+		if len(skipped) > 0 {
+			go retrySkippedFeeds(ctx, registry, skipped, &skippedMu)
+		}
 	}
 	if feed := os.Getenv("RSS_FEED_URL"); feed != "" {
 		name := os.Getenv("RSS_SOURCE_SLUG")
