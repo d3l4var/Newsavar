@@ -30,6 +30,9 @@ type Config struct {
 	Interval time.Duration
 	// MediaRoot is the file-system root that holds downloaded images.
 	MediaRoot string
+	// SweepOrphans removes media files that no row references any more. Files
+	// younger than orphanGrace are left alone: a row may still be in flight.
+	SweepOrphans bool
 }
 
 type Report struct {
@@ -89,6 +92,11 @@ func (p Pruner) Prune(ctx context.Context) (Report, error) {
 			return rep, err
 		}
 	}
+	if conf.SweepOrphans && conf.MediaRoot != "" {
+		if err := p.sweepOrphanMedia(ctx, &rep); err != nil {
+			return rep, err
+		}
+	}
 	if conf.MaxRunsAge > 0 {
 		if err := p.pruneRuns(ctx, &rep); err != nil {
 			return rep, err
@@ -108,9 +116,13 @@ func (p Pruner) Prune(ctx context.Context) (Report, error) {
 // disk.
 func (p Pruner) pruneArticles(ctx context.Context, rep *Report) error {
 	// Collect the article ids to prune, per source, with their media paths.
+	// The media path lives in source_images.local_path: articles.source_image_path
+	// is a legacy column the collector never writes, so reading it meant no media
+	// file was ever deleted (2.3 GB of orphans on this instance).
 	rows, err := p.DB.Query(ctx, `
-		SELECT a.id, COALESCE(a.source_image_path,'')
+		SELECT a.id, COALESCE(si.local_path,'')
 		FROM articles a
+		LEFT JOIN source_images si ON si.article_id = a.id
 		WHERE a.id NOT IN (
 			SELECT id FROM (
 				SELECT id FROM articles
@@ -207,6 +219,71 @@ func (p Pruner) pruneArticles(ctx context.Context, rep *Report) error {
 		}
 	}
 	return nil
+}
+
+// orphanGrace protects files whose row has not been written yet.
+const orphanGrace = time.Hour
+
+// sweepOrphanMedia deletes files in the media root that no row references. The
+// per-article prune can only clean files of rows it deletes in that pass; files
+// whose article was pruned before the fix (or removed by hand) stayed on disk
+// forever — 2435 files / 609 MB on this instance.
+func (p Pruner) sweepOrphanMedia(ctx context.Context, rep *Report) error {
+	root := p.Conf.MediaRoot
+	if root == "" {
+		root = "./var/media"
+	}
+	absRoot, err := filepath.Abs(root)
+	if err != nil {
+		return err
+	}
+	if _, err := os.Stat(absRoot); err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	rows, err := p.DB.Query(ctx, `
+		SELECT local_path FROM source_images WHERE COALESCE(local_path,'') <> ''
+		UNION
+		SELECT source_image_path FROM articles WHERE COALESCE(source_image_path,'') <> ''`)
+	if err != nil {
+		return err
+	}
+	refs := map[string]bool{}
+	for rows.Next() {
+		var stored string
+		if err := rows.Scan(&stored); err != nil {
+			rows.Close()
+			return err
+		}
+		if abs, err := filepath.Abs(stored); err == nil {
+			refs[abs] = true
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+
+	cutoff := time.Now().Add(-orphanGrace)
+	return filepath.Walk(absRoot, func(path string, info os.FileInfo, walkErr error) error {
+		if walkErr != nil {
+			return nil
+		}
+		if info.IsDir() {
+			return nil
+		}
+		if info.ModTime().After(cutoff) || refs[path] {
+			return nil
+		}
+		if err := os.Remove(path); err != nil {
+			log.Printf("retention orphan remove %s: %v", path, err)
+			return nil
+		}
+		rep.MediaFilesRemoved++
+		return nil
+	})
 }
 
 // referenced reports whether any remaining row still points at a media path.

@@ -164,6 +164,7 @@ func main() {
 				MaxAttemptsAge:       cfg.Retention.AttemptsAge,
 				Interval:             cfg.Retention.Interval,
 				MediaRoot:            cfg.Retention.MediaRoot,
+				SweepOrphans:         true,
 			}}
 			if e := p.Run(ctx); e != nil && e != context.Canceled {
 				log.Printf("retention pruner stopped: %v", e)
