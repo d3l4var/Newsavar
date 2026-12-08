@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log"
-	"sync"
 	"time"
 
 	collectorservice "github.com/d3l4var/Newsavar/internal/collector/service"
@@ -19,6 +18,10 @@ type Scheduler struct {
 	Lease       time.Duration
 	Batch       int
 	Concurrency int
+
+	// slots is shared by every tick so the bound is on in-flight runs, not on
+	// goroutines per tick.
+	slots chan struct{}
 }
 
 // Run continuously claims due collector schedules. Each source remains independently scheduled.
@@ -36,11 +39,12 @@ func (s Scheduler) Run(ctx context.Context) error {
 		s.Lease = 2 * time.Minute
 	}
 	if s.Batch <= 0 {
-		s.Batch = 4
+		s.Batch = 8
 	}
 	if s.Concurrency <= 0 {
-		s.Concurrency = 4
+		s.Concurrency = 8
 	}
+	s.slots = make(chan struct{}, s.Concurrency)
 	ticker := time.NewTicker(s.Interval)
 	defer ticker.Stop()
 	for {
@@ -96,26 +100,19 @@ func (s Scheduler) tick(ctx context.Context) error {
 	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
-	// Run claimed jobs asynchronously, bounded by s.Concurrency. A slow or
-	// hung source must not stall the claim loop, or the whole pipeline ends
-	// up starved behind one bad feed (each run is independently time-bounded
-	// in runOne and each schedule row is updated on its own).
-	slots := make(chan struct{}, s.Concurrency)
-	var wg sync.WaitGroup
+	// Run claimed jobs asynchronously, bounded by s.Concurrency. The tick must
+	// NOT wait for them: waiting meant the claim loop was blocked for as long as
+	// the slowest source in the batch, so one hung feed (up to the 15-minute
+	// runOne timeout) starved every other schedule. The slot is taken before
+	// spawning so the bound applies to goroutines too, and back-pressure simply
+	// stops this tick from claiming more.
 	for _, j := range jobs {
-		// Take the slot BEFORE spawning: acquiring it inside the goroutine let
-		// every schedule spawn at once and only bounded the work, not the
-		// goroutines.
-		slots <- struct{}{}
-		wg.Add(1)
+		s.slots <- struct{}{}
 		go func(j due) {
-			defer wg.Done()
-			defer func() { <-slots }()
+			defer func() { <-s.slots }()
 			s.runOne(ctx, j)
 		}(j)
 	}
-	// Wait for the in-flight runs so the caller's context is not abandoned.
-	wg.Wait()
 	return nil
 }
 
