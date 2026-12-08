@@ -1,3 +1,17 @@
+/* Vazirmatn, Arabic subset only (46 KB instead of 111 KB for the full variable
+   font, and instead of six static weights plus two preconnects from
+   fonts.googleapis.com — an extra render-blocking round trip that is unreachable
+   on some networks). Latin text falls back to the system stack, which is fine:
+   the site is Persian. */
+@font-face {
+  font-family: "Vazirmatn";
+  src: url("/static/fonts/Vazirmatn-ar.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+200C-200E, U+2010-2011, U+FB50-FDFF, U+FE70-FEFC;
+}
+
 /* ============================================================
    خبرآور — public site design system (RTL, Persian)
    Theme: "Navy & Cream" — minimal editorial news design.

@@ -41,7 +41,11 @@ func NewRouter(d Dependencies) http.Handler {
 		}
 		http.ServeFileFS(w, r, webui.FS, "web/static/index.html")
 	})
-	mux.Handle("/static/", http.StripPrefix("/static/", http.FileServerFS(webui.Static())))
+	// Embedded assets need their own handler: the embed FS has no modification
+	// times, so http.ServeFileFS sends no validator and every visit re-downloads
+	// the whole bundle.
+	static := newStaticCache(webui.Static())
+	mux.Handle("/static/", static.Handler())
 	mux.HandleFunc("GET /about", func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFileFS(w, r, webui.FS, "web/static/about.html")
 	})
@@ -66,6 +70,7 @@ func NewRouter(d Dependencies) http.Handler {
 		healthOpts.DB = d.DB
 	}
 	mux.HandleFunc("GET /health", health.Handler(healthOpts))
+	mux.HandleFunc("GET /media/thumb/", newThumbCache(d.MediaDir).Handler())
 	mux.HandleFunc("GET /media/", mediaHandler(d.MediaDir))
 	// Prometheus text format for an external scraper; aggregates only.
 	mux.HandleFunc("GET /metrics", metricsHandler(d.DB, &metricsCache{}))
@@ -325,7 +330,9 @@ func NewRouter(d Dependencies) http.Handler {
 	// Order matters: the limiter runs before the token check so a brute-force
 	// attempt is throttled, and the audit wrapper records the outcome of every
 	// mutating call.
-	return withJSON(adminGuard(d.DB, adminAuth(mux)))
+	// Everything text leaves gzipped: nothing on this deployment compressed
+	// anything, and the site is served over a tunnel that moves a few KB/s.
+	return gzipHandler(withJSON(adminGuard(d.DB, adminAuth(mux))))
 }
 
 // adminAuth guards every mutating API route. The shared secret comes from
@@ -424,7 +431,10 @@ func articles(db *pgxpool.Pool, mediaRoot string) http.HandlerFunc {
 				writeErr(w, err)
 				return
 			}
-			out = append(out, map[string]any{"id": id, "title": title, "url": url, "image_url": servedImage(mediaRoot, localImg, img), "published_at": pub, "source_name": srcName})
+			out = append(out, map[string]any{"id": id, "title": title, "url": url,
+				"image_url":    servedImage(mediaRoot, localImg, img),
+				"image_thumb":  thumbURL(mediaRoot, localImg),
+				"published_at": pub, "source_name": srcName})
 		}
 		jsonOut(w, http.StatusOK, out)
 	}

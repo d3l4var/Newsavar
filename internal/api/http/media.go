@@ -32,6 +32,16 @@ func servedImage(mediaRoot, localPath, remote string) string {
 	return remote
 }
 
+// thumbURL is the listing-size version of a stored image, or "" when the row has
+// no local copy (the card then falls back to the remote URL).
+func thumbURL(mediaRoot, localPath string) string {
+	u := servedImage(mediaRoot, localPath, "")
+	if strings.HasPrefix(u, "/media/") {
+		return "/media/thumb/" + strings.TrimPrefix(u, "/media/")
+	}
+	return ""
+}
+
 // mediaHandler serves the normalized media tree. Paths are resolved against the
 // configured root and anything that escapes it is refused, so a crafted path
 // cannot read the environment file or the database dump next door.

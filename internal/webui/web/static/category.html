@@ -8,9 +8,6 @@
 <meta property="og:type" content="website">
 <title>دسته‌بندی منطقه‌ای · خبرآور</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='24' fill='%231D3A6B'/><text x='50' y='72' font-size='62' text-anchor='middle' fill='%23FDFBF5' font-family='Tahoma'>خ</text></svg>">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@300;400;500;700;800;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/site.css">
 </head>
 <body>
@@ -45,8 +42,9 @@ window.PageInit = function () {
   (App.CATEGORIES || []).forEach(function (c) { if (c.slug === slug) cat = c; });
 
   function card(a) {
-    var img = a.image_url
-      ? '<img src="' + EL(a.image_url) + '" alt="' + EL(a.title) + '" loading="lazy" decoding="async" onerror="this.outerHTML=\'<div class=&quot;ph&quot;>📰</div>\'">'
+    var thumbSrc = a.image_thumb || a.image_url;
+    var img = thumbSrc
+      ? '<img src="' + EL(thumbSrc) + '" alt="' + EL(a.title) + '" loading="lazy" decoding="async" onerror="this.outerHTML=\'<div class=&quot;ph&quot;>📰</div>\'">'
       : '<div class="ph">📰</div>';
     var src = a.source_name ? '<span class="src">' + EL(a.source_name) + '</span>' : '<span></span>';
     return (

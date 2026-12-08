@@ -10,9 +10,6 @@
 <meta property="og:type" content="website">
 <title>خبرآور · فناوری، سلامت، ابزارهای شغلی</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='24' fill='%231D3A6B'/><text x='50' y='72' font-size='62' text-anchor='middle' fill='%23FDFBF5' font-family='Tahoma'>خ</text></svg>">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@300;400;500;700;800;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/site.css">
 </head>
 <body>
@@ -62,8 +59,9 @@ window.cachedAll = null;
 window.cachedOffset = 10;
 
 function card(a) {
-    var img = a.image_url
-      ? '<img src="' + App.esc(a.image_url) + '" alt="' + App.esc(a.title) + '" loading="lazy" decoding="async" >'
+    var thumbSrc = a.image_thumb || a.image_url;
+    var img = thumbSrc
+      ? '<img src="' + App.esc(thumbSrc) + '" alt="' + App.esc(a.title) + '" loading="lazy" decoding="async" >'
       : '<div class="ph">📰</div>';
     var src = a.source_name ? '<span class="src">' + App.esc(a.source_name) + '</span>' : '<span></span>';
     return (
@@ -117,8 +115,9 @@ window.PageInit = function () {
   var L = App.$, EL = App.esc;
 
   function renderLead(a) {
-    var img = a.image_url
-      ? '<img src="' + EL(a.image_url) + '" alt="' + EL(a.title) + '">'
+    var thumbSrc2 = a.image_thumb || a.image_url;
+    var img = thumbSrc2
+      ? '<img src="' + EL(thumbSrc2) + '" alt="' + EL(a.title) + '">'
       : '';
     var src = a.source_name ? '<span>' + EL(a.source_name) + '</span><span class="sep-dot" style="width:4px;height:4px;border-radius:50%;background:rgba(239,243,247,.4);display:inline-block"></span>' : "";
     leadWrap.innerHTML =
