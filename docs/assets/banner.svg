@@ -14,11 +14,11 @@
     <line x1="1060" y1="150" x2="1155" y2="150"/>
   </g>
   <g fill="#1A1F2A">
-    <circle cx="880" cy="150" r="26"/>
-    <circle cx="1030" cy="150" r="26"/>
-    <circle cx="1180" cy="150" r="26"/>
+    <circle cx="880" cy="150" r="28"/>
+    <circle cx="1030" cy="150" r="28"/>
+    <circle cx="1180" cy="150" r="28"/>
   </g>
-  <g fill="#F7EFDD" font-family="ui-sans-serif, system-ui, sans-serif" font-size="20" font-weight="600" text-anchor="middle">
+  <g fill="#F7EFDD" font-family="ui-sans-serif, system-ui, sans-serif" font-size="18" font-weight="600" text-anchor="middle">
     <text x="880" y="157">RSS</text>
     <text x="1030" y="157">AI</text>
     <text x="1180" y="157">TG</text>
