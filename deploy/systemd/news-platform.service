@@ -5,14 +5,30 @@ Wants=network-online.target
 
 [Service]
 Type=simple
+User=news
+Group=news
 WorkingDirectory=/srv/news-platform
-# The wrapper sources .env and pins TELEGRAM_PROXY_URL; run it, not the binary.
-ExecStart=/root/start_news_platform.sh
+ExecStart=/srv/news-platform/deploy/scripts/start_news_platform.sh
 Restart=always
 RestartSec=10
 StartLimitIntervalSec=0
 KillMode=mixed
 TimeoutStopSec=20
+
+# The service only ever needs to write its media tree and its own working files.
+# Everything else on the filesystem stays read-only to it, so a bug in the
+# collector or the LLM client cannot damage the host.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/srv/news-platform/var
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=no
 
 [Install]
 WantedBy=multi-user.target

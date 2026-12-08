@@ -52,6 +52,10 @@ systemctl daemon-reload && systemctl enable --now news-platform
   because the wrapper writes `var/media`. A hardened variant (dedicated `news`
   user, `ProtectSystem=strict`, `ReadWritePaths=/srv/news-platform/var`) is
   recommended once the media path is owned by that user.
+- The service runs as an unprivileged `news` user under `ProtectSystem=strict`;
+  only `var/` is writable. Create the user and hand it the tree first:
+  `useradd --system --no-create-home --shell /usr/sbin/nologin news &&
+   chown -R news:news /srv/news-platform && chmod 640 /srv/news-platform/.env`.
 - `dns-pin.service` exists because the Incus link DNS includes a dead IPv6
   server; systemd-resolved spends its per-server timeout on it, which turned
   every lookup into seconds and stalled startup. The unit pins the bridge
