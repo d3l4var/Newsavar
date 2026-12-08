@@ -4,7 +4,7 @@ Hermes is the intelligence/automation plane. The Go application and PostgreSQL r
 
 ## Skills
 
-Project skills live under `skills/` and cover content reproduction, Telegram publishing, source maintenance, and quality checks. Use skill-backed workflows when the agent needs contextual operating instructions.
+Project skills live under `docs/skills/` and cover content reproduction, Telegram publishing, source maintenance, and quality checks. Use skill-backed workflows when the agent needs contextual operating instructions.
 
 ## Cron
 
