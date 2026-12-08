@@ -233,7 +233,7 @@ func main() {
 		}
 		sup.Go(ctx, "automation-driver", driver.Run)
 	}
-	srv := &http.Server{Addr: cfg.HTTPAddr, Handler: httpapi.NewRouter(httpapi.Dependencies{DB: pool, Collector: collectorSvc, Workflow: workflowPersistence, Queue: q, Health: health.Options{DB: pool, MediaDir: cfg.MediaDir, WorkerHeartbeat: workerHeartbeat, Components: sup}}), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
+	srv := &http.Server{Addr: cfg.HTTPAddr, Handler: httpapi.NewRouter(httpapi.Dependencies{DB: pool, MediaDir: cfg.MediaDir, Collector: collectorSvc, Workflow: workflowPersistence, Queue: q, Health: health.Options{DB: pool, MediaDir: cfg.MediaDir, WorkerHeartbeat: workerHeartbeat, Components: sup}}), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
 	go func() {
 		<-ctx.Done()
 		sdCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

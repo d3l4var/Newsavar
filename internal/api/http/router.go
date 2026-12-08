@@ -25,6 +25,8 @@ type Dependencies struct {
 	Collector *collectorservice.Service
 	Workflow  contentapp.WorkflowService
 	Queue     queue.Store
+	// MediaDir is the root of the normalized media tree served at /media/.
+	MediaDir string
 	// Health carries the extra /health checks (disk, queue depth, worker
 	// heartbeat). DB defaults to the pool above when left nil.
 	Health health.Options
@@ -64,6 +66,7 @@ func NewRouter(d Dependencies) http.Handler {
 		healthOpts.DB = d.DB
 	}
 	mux.HandleFunc("GET /health", health.Handler(healthOpts))
+	mux.HandleFunc("GET /media/", mediaHandler(d.MediaDir))
 	// Prometheus text format for an external scraper; aggregates only.
 	mux.HandleFunc("GET /metrics", metricsHandler(d.DB, &metricsCache{}))
 	mux.HandleFunc("GET /robots.txt", func(w http.ResponseWriter, r *http.Request) {
@@ -191,8 +194,8 @@ func NewRouter(d Dependencies) http.Handler {
 		}
 		jsonOut(w, http.StatusOK, out)
 	})
-	mux.HandleFunc("GET /api/v1/articles", articles(d.DB))
-	mux.HandleFunc("GET /api/v1/articles/{id}", articleDetail(d.DB))
+	mux.HandleFunc("GET /api/v1/articles", articles(d.DB, d.MediaDir))
+	mux.HandleFunc("GET /api/v1/articles/{id}", articleDetail(d.DB, d.MediaDir))
 	mux.HandleFunc("GET /api/v1/publications", recentPublications(d.DB))
 	mux.HandleFunc("POST /api/v1/content/generate", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
@@ -374,7 +377,7 @@ func isProtectedRoute(r *http.Request) bool {
 	}
 	return strings.HasPrefix(p, "/api/v1/")
 }
-func articles(db *pgxpool.Pool) http.HandlerFunc {
+func articles(db *pgxpool.Pool, mediaRoot string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		limit := 50
 		if v, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && v > 0 && v < 200 {
@@ -395,9 +398,10 @@ func articles(db *pgxpool.Pool) http.HandlerFunc {
 				SELECT c.slug FROM categories c JOIN scope s
 				  ON c.parent_id = (SELECT id FROM categories WHERE slug = s.slug)
 			)
-			SELECT a.id, o.fa_title, a.url, a.source_image_url, a.published_at, src.name
+			SELECT a.id, o.fa_title, a.url, a.source_image_url, COALESCE(si.local_path,''), a.published_at, src.name
 			FROM articles a
 			JOIN sources src ON src.id = a.source_id
+			LEFT JOIN source_images si ON si.article_id = a.id AND si.validated_at IS NOT NULL
 			JOIN LATERAL (
 				SELECT co.title AS fa_title
 				FROM content_outputs co
@@ -414,13 +418,13 @@ func articles(db *pgxpool.Pool) http.HandlerFunc {
 		out := []map[string]any{}
 		for rows.Next() {
 			var id int64
-			var title, url, img, srcName string
+			var title, url, img, localImg, srcName string
 			var pub any
-			if err := rows.Scan(&id, &title, &url, &img, &pub, &srcName); err != nil {
+			if err := rows.Scan(&id, &title, &url, &img, &localImg, &pub, &srcName); err != nil {
 				writeErr(w, err)
 				return
 			}
-			out = append(out, map[string]any{"id": id, "title": title, "url": url, "image_url": img, "published_at": pub, "source_name": srcName})
+			out = append(out, map[string]any{"id": id, "title": title, "url": url, "image_url": servedImage(mediaRoot, localImg, img), "published_at": pub, "source_name": srcName})
 		}
 		jsonOut(w, http.StatusOK, out)
 	}
@@ -428,7 +432,7 @@ func articles(db *pgxpool.Pool) http.HandlerFunc {
 
 // articleDetail renders the full article record for the public site,
 // preferring the latest approved AI-generated Persian rewrite when present.
-func articleDetail(db *pgxpool.Pool) http.HandlerFunc {
+func articleDetail(db *pgxpool.Pool, mediaRoot string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 		if err != nil || id <= 0 {
@@ -454,12 +458,13 @@ func articleDetail(db *pgxpool.Pool) http.HandlerFunc {
 			ViewMilitary  string `json:"fa_military_view,omitempty"`
 			ViewEconomic  string `json:"fa_economic_view,omitempty"`
 		}
+		var localImage string
 		err = db.QueryRow(r.Context(), `
 			SELECT a.id,
 			       COALESCE(o.fa_title, ''), COALESCE(o.fa_body, ''),
 			       COALESCE(o.view_political, ''), COALESCE(o.view_military, ''), COALESCE(o.view_economic, ''),
 			       COALESCE(src.category, ''), COALESCE(c.label, ''),
-			       a.title, a.url, a.source_image_url,
+			       a.title, a.url, a.source_image_url, COALESCE(si.local_path, ''),
 			       COALESCE(si.caption, ''), a.published_at, src.name
 			FROM articles a
 			JOIN sources src ON src.id = a.source_id
@@ -473,7 +478,7 @@ func articleDetail(db *pgxpool.Pool) http.HandlerFunc {
 				ORDER BY co.id DESC LIMIT 1
 			) o ON true
 			WHERE a.id = $1`, id).Scan(&out.ID, &out.FATitle, &out.FABody, &out.ViewPolitical, &out.ViewMilitary, &out.ViewEconomic,
-			&out.Category, &out.CategoryLabel, &out.OriginalTitle, &out.OriginalURL, &out.ImageURL, &out.ImageCaption, &out.PublishedAt, &out.SourceName)
+			&out.Category, &out.CategoryLabel, &out.OriginalTitle, &out.OriginalURL, &out.ImageURL, &localImage, &out.ImageCaption, &out.PublishedAt, &out.SourceName)
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				writeErrStatus(w, http.StatusNotFound, "article not found")
@@ -482,6 +487,7 @@ func articleDetail(db *pgxpool.Pool) http.HandlerFunc {
 			writeErr(w, err)
 			return
 		}
+		out.ImageURL = servedImage(mediaRoot, localImage, out.ImageURL)
 		out.Ready = out.FATitle != ""
 		// The site is Persian-only: while the rewrite is pending, do not leak
 		// the untranslated source text as article content.
