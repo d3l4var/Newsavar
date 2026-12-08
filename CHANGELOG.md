@@ -2,9 +2,11 @@
 
 All notable changes to Newsavar. Dates are UTC.
 
-## Unreleased
+## v0.3.0 — unattended operation
 
-Structural cleanup after the v0.2.0 review.
+The theme of this release is the difference between "it runs" and "it keeps
+running": every defect below was invisible in the logs and in a green test run,
+and only showed up when the numbers were measured on a live instance.
 
 ### Added
 
@@ -12,38 +14,61 @@ Structural cleanup after the v0.2.0 review.
   driver are restarted when they exit unexpectedly, and `/health` reports
   `{"components":{"ok":…,"down":[…]}}` — a dead component now degrades the status
   instead of leaving a green light over a stopped worker.
+- `GET /metrics`: Prometheus text exposition (publish jobs by status, outputs by
+  validation status, collector schedules by last status, runs in the last hour,
+  article and media totals), cached 15s. Aggregates only — it is a public route.
 - `GET /api/v1/admin/health/queue`: 24h operational summary (published, failed,
   superseded, retry depth, last publish, generation p50/p90, approved stock,
   publish success rate).
-- `/health` now reports disk free space, queue failure depth and publisher worker
-  liveness in addition to the database. Only a dead database returns 503; a
-  degraded disk/queue/worker returns 200 with `"status":"degraded"` so the public
-  tunnel does not reconnect over a warning.
+- `/health` reports disk free space, queue failure depth, publisher worker
+  liveness **and publish freshness** — a stale publish with work waiting is the
+  only signal that catches a dead outbound path. Only a dead database returns 503;
+  anything degraded returns 200 with `"status":"degraded"` so the public tunnel
+  does not reconnect over a warning.
+- `deploy/systemd/dns-pin.service`: pins the bridge resolver ahead of the dead
+  IPv6 server the DHCP-supplied link DNS lists.
 - `internal/support` is a real store (transactional ticket + message insert) with
   tests; the router is a thin adapter over it.
 - The public site is embedded (`internal/webui`) and served from the binary, so a
   relocated binary no longer answers the API while 404ing every page.
+- `SECURITY.md`, `CONTRIBUTING.md`, a pull request template and a rewritten
+  README with a pipeline diagram.
 
 ### Fixed
 
-- Feeds that declare a single-byte charset (ISO-8859-1, windows-1252) were
-  rejected outright by encoding/xml — 848 failed collector runs and 49 schedules
-  stuck at `last_status='failed'`. The collector now supplies a CharsetReader.
-- Retention never deleted a media file: it read `articles.source_image_path`, a
-  legacy column that is NULL on every row, and only considered files of rows
+- **The collector could not keep up with its own schedule.** Two bugs compounded:
+  the scheduler tick waited for every run it claimed, so one hung feed (15-minute
+  timeout) starved every other schedule; and inside a run each item's image was
+  fetched, validated and stored serially, so a completed run averaged 426s —
+  longer than the 10-minute interval. Runs now take ~7s, the tick returns
+  immediately, and throughput went from 7 to 37 runs per 10 minutes.
+- **A degraded resolver took the service off the air.** Feed URLs were validated
+  one after another with an unbounded DNS lookup; startup blocked for 4m39s with
+  the listener closed and no log explaining why. Validation is now bounded
+  (`NewWithContext`), runs 16 at a time, and sources that fail at boot are retried
+  every minute for ten minutes instead of being dropped until the next restart.
+- **Retention never deleted a media file.** It read `articles.source_image_path`,
+  a legacy column that is NULL on every row, and only considered files of rows
   pruned in the same pass. It now reads `source_images.local_path` and sweeps
   unreferenced files (2435 files / 609 MB reclaimed on the first pass).
-- Admin reads were public: `isProtectedRoute` treated every GET as anonymous, so
-  `/api/v1/admin/...` was reachable without a token.
-- Retention swallowed media-deletion errors, letting orphaned files accumulate
+- **Feeds that declare a single-byte charset** (ISO-8859-1, windows-1252) were
+  rejected outright by `encoding/xml` — 848 failed collector runs and 49 schedules
+  stuck at `last_status='failed'`. The collector now supplies a `CharsetReader`.
+- **Admin reads were public**: `isProtectedRoute` treated every GET as anonymous,
+  so `/api/v1/admin/...` was reachable without a token.
+- **Retention swallowed media-deletion errors**, letting orphaned files accumulate
   with no trace.
-- The collector scheduler spawned one goroutine per due schedule and only bounded
-  the work; it now acquires its slot first and waits for in-flight runs.
+- `/health` reported `last_tick_seconds_ago: 1796684524` before the first tick
+  (`time.Since(epoch)`); a zero heartbeat now means "has not ticked yet".
 - The e2e stub used md5 for `content_hash` while production uses SHA-256, so the
   real dedup path was never exercised.
 
 ### Changed
 
+- **The service runs as an unprivileged user** (`news`) with
+  `ProtectSystem=strict`, `ProtectHome`, `NoNewPrivileges`, `PrivateTmp` and a
+  single writable path (`var/`). The unit starts the in-repo wrapper instead of a
+  copy under `/root`.
 - `internal/agent/hermes` (an unused 8-line placeholder) is deleted.
 - `configs/app.example.yaml` is renamed to `illustrative-reference.yaml` and
   marked as not loaded: configuration comes from environment variables only.
