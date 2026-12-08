@@ -6,9 +6,11 @@
 #   1. starts the reverse tunnel,
 #   2. records the assigned URL in /root/tunnel_url.txt (single source of truth
 #      for scripts and for the operator),
-#   3. health-checks the public URL every 60s and tears the tunnel down after
-#      three consecutive failures so systemd (Restart=always) reconnects with a
-#      fresh hostname instead of leaving a dead 502 endpoint behind.
+#   3. health-checks the public URL every 30s and tears the tunnel down after two
+#      consecutive failures so systemd (Restart=always) reconnects with a fresh
+#      hostname instead of leaving a dead endpoint behind (the free tier drops an
+#      anonymous session roughly every 20 minutes; a shorter probe interval keeps
+#      the dead window near a minute instead of three).
 set -uo pipefail
 
 URL_FILE=/root/tunnel_url.txt
@@ -33,7 +35,7 @@ TUNNEL_PID=$!
 
 fails=0
 while kill -0 "$TUNNEL_PID" 2>/dev/null; do
-  sleep 60
+  sleep 30
   url=$(cat "$URL_FILE" 2>/dev/null || true)
   [ -z "$url" ] && continue
   code=$(curl -s -o /dev/null -m 15 -w '%{http_code}' "$url/health" || echo 000)
@@ -42,7 +44,7 @@ while kill -0 "$TUNNEL_PID" 2>/dev/null; do
   else
     fails=$((fails + 1))
     logger -t news-tunnel "health check failed ($code) attempt $fails"
-    if [ "$fails" -ge 3 ]; then
+    if [ "$fails" -ge 2 ]; then
       logger -t news-tunnel "tunnel unhealthy, restarting for a fresh hostname"
       kill "$TUNNEL_PID" 2>/dev/null
       break
