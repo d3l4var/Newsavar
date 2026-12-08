@@ -64,6 +64,8 @@ func NewRouter(d Dependencies) http.Handler {
 		healthOpts.DB = d.DB
 	}
 	mux.HandleFunc("GET /health", health.Handler(healthOpts))
+	// Prometheus text format for an external scraper; aggregates only.
+	mux.HandleFunc("GET /metrics", metricsHandler(d.DB, &metricsCache{}))
 	mux.HandleFunc("GET /robots.txt", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = w.Write([]byte("User-agent: *\nAllow: /\n\nSitemap: " + siteBase(r) + "/sitemap.xml\n"))
