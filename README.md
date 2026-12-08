@@ -1,128 +1,165 @@
+<div align="center">
+  <img src="docs/assets/banner.svg" alt="Newsavar" width="100%">
+</div>
+
 # Newsavar
 
-Production-oriented, low-resource news collection, content reproduction, Telegram publishing, and support platform.
+**An unattended Persian-language news platform.** It collects RSS feeds, rewrites each
+story with an LLM in a fixed editorial voice, publishes to Telegram on a schedule, and
+serves the same stories as a public website — from one Go binary and one PostgreSQL
+database.
 
-## Architecture
+[![CI](https://github.com/d3l4var/Newsavar/actions/workflows/ci.yml/badge.svg)](https://github.com/d3l4var/Newsavar/actions/workflows/ci.yml)
+[![Go](https://img.shields.io/badge/Go-1.24%2B-00ADD8?logo=go&logoColor=white)](go.mod)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)](deploy/README.md)
+[![License](https://img.shields.io/badge/license-MIT-B08A52)](LICENSE)
 
-- Go modular monolith for deterministic business logic and durable state.
-- PostgreSQL for application state and durable publishing queue.
-- Dedicated collector adapter per source.
-- Content profiles with configurable system/user prompts and styles.
-- Source image is mandatory for publishable news.
-- Telegram publishing is stateful, retryable, lease-based, and idempotency-aware.
-- Hermes Agent is the intelligence/automation plane: Skills, MCP, Cron, Tool Search. Hermes installation and Incus provisioning are external prerequisites and are not part of this repository.
-- Public/support/admin web surfaces are part of the application boundary.
+---
 
-## Development principle
+## Why it exists
 
-No article may enter the final publication path without a validated source image.
-Hermes does not own transactional business state; the Go application and PostgreSQL do.
+Most "AI news bot" projects are a script that calls a model and posts the result. This one
+is built around the parts that decide whether it survives a month of unattended running:
+a durable queue, retries that distinguish transient from permanent failures, a mandatory
+source image, and a health surface that can tell a dead outbound path from an idle pipeline.
 
+The rules the pipeline enforces:
 
-## Current production-safety additions
+- **No article without a validated source image.** The image is downloaded, SSRF-checked,
+  normalized to Telegram's limits, and stored before the article is eligible.
+- **Every publication is a state machine, not a `POST`.** Jobs carry leases, attempts and
+  idempotency keys; a crash mid-send is recovered, not duplicated.
+- **A failing source never breaks the others.** One dead feed is skipped and retried on its
+  own schedule.
+- **The model writes; it does not decide.** Prompts live in the database, the pipeline owns
+  the state.
 
-- Database migrations are tracked in `schema_migrations` and are safe to rerun.
-- Source-image publication requires a validated `source_images.validated_at` record.
-- External media downloads reject private/loopback/link-local destinations by default to reduce SSRF risk.
-- Telegram enqueue is idempotent and reports an explicit conflict when publication prerequisites are not satisfied.
-- Local E2E tests can point Telegram requests to a mock with `TELEGRAM_API_BASE_URL`.
+## Pipeline
 
-## Runtime prerequisites
+```mermaid
+flowchart LR
+    A[RSS / Atom feeds] --> B[Collector<br/>per-source adapter]
+    B --> C[Dedupe<br/>content hash]
+    C --> D[Source image<br/>validate · normalize]
+    D --> E[LLM rewrite<br/>editorial profile]
+    E --> F[(content_outputs<br/>approved stock)]
+    F --> G[Publish queue<br/>lease · retry · idempotent]
+    G --> H[Telegram]
+    F --> I[Public site<br/>/feed.xml · /sitemap.xml]
+    J[Retention<br/>hourly] -.-> C
+    J -.-> D
+```
 
-The application assumes an existing Incus container and an already-installed Hermes Agent. Provisioning Incus or installing Hermes is intentionally excluded from the project scope, but everything needed to deploy the service itself — systemd units, the start wrapper, the tunnel and a fresh-install walkthrough — lives in [`deploy/`](deploy/README.md).
+Three editorial domains (فناوری, سلامت, کار), nineteen subcategories, 227 sources in the
+registry — 59 of them enabled, each only after its feed was verified live.
 
-Database migrations are embedded into the Go binary and are applied automatically on startup.
+## Features
 
-## Development
+**Collection**
+- Per-source RSS/Atom adapters, discovered feeds (never guessed), per-source schedules
+- Charset-aware parsing (ISO-8859-1 / windows-1252 feeds included)
+- Content-hash dedupe; SSRF guard on every outbound fetch
+- Bounded parallel item processing — a feed with twenty images is not a seven-minute run
+
+**Content**
+- Profiles in the database (prompt, model, temperature) — the voice is data, not code
+- Reasoning-model aware: truncation is detected and retried with a larger budget
+- Latency and model name recorded per output
+
+**Publishing**
+- Stateful queue: `ready → sending → published`, with `retry_wait`, `failed`, `superseded`
+- Lease-based claiming, per-job attempt budget, transport-vs-permanent error classification
+- Superseding of duplicate active jobs (partial unique index, not application logic)
+- Photo normalization: center-crop a ratio violation, scale the long side, re-encode once
+
+**Operations**
+- `/health` — database, disk, queue depth, worker heartbeat, supervised components, and
+  publish freshness (the check that catches a dead outbound path)
+- `/metrics` — Prometheus text: queue by status, outputs by validation status, collector
+  runs, article and media totals
+- Admin API behind a shared token, rate-limited before the token check, every mutation
+  written to an audit log
+- Retention pruner with an orphan-media sweep
+- Migrations embedded in the binary and applied on startup
+
+## Quick start
+
+Requirements: Go 1.24+, PostgreSQL 16.
 
 ```bash
-cp .env.example .env          # then fill in DATABASE_URL, ADMIN_TOKEN, ...
-export PATH=/opt/go1.27/bin:$PATH   # any Go >= 1.24 toolchain works
+git clone https://github.com/d3l4var/Newsavar.git
+cd Newsavar
+
+createdb news_platform
+cp .env.example .env          # set DATABASE_URL, ADMIN_TOKEN, AI_*, TELEGRAM_*
+
+go build -o bin/news-platform ./cmd/server
+./bin/news-platform           # applies migrations, serves on 127.0.0.1:8080
+```
+
+Open <http://localhost:8080> for the site, `/admin` for the console, `/health` for status.
+The collector starts with whatever sources are enabled in the database; a fresh database
+starts empty, so enable sources with the admin API or a migration.
+
+Full deployment (systemd units, tunnel, fresh-install walkthrough): [`deploy/README.md`](deploy/README.md).
+
+## Configuration
+
+Everything is read from the environment; `.env.example` is the reference.
+
+| Variable | Purpose |
+|---|---|
+| `DATABASE_URL` | PostgreSQL DSN |
+| `HTTP_ADDR` | Listen address (default `127.0.0.1:8080`) |
+| `ADMIN_TOKEN` | Shared token for every mutating `/api/v1` route; unset ⇒ writes return 503 |
+| `ADMIN_RATE_PER_MINUTE` | Admin write budget per client (default 60) |
+| `AI_BASE_URL`, `AI_API_KEY`, `AI_MODEL` | OpenAI-compatible provider |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_PROXY_URL` | Bot credentials and optional SOCKS5 proxy |
+| `AUTO_PUBLISH_STOCK`, `AUTO_PUBLISH_TOTAL_STOCK` | Stock floor per domain / global cap |
+| `RETENTION_*` | Article cap per source, history windows, prune cadence |
+| `NEWS_PLATFORM_TEST_DATABASE_URL` | Disposable database for the DB-backed suites |
+
+## Testing
+
+```bash
 gofmt -l ./cmd ./internal ./tests   # must print nothing
 go vet ./...
-go test ./...                       # database-backed tests skip without a DSN
-go build -o bin/news-platform ./cmd/server
+go test ./...                       # database-backed suites skip without a DSN
+
+# with a disposable database
+export NEWS_PLATFORM_TEST_DATABASE_URL='postgres://news:***@127.0.0.1:5432/newsplatform_test?sslmode=disable'
+go test -race -count=1 -p 1 ./...
 ```
 
-The PostgreSQL suites (`tests/e2e`, `internal/automation`) are opt-in and need a
-disposable database:
+CI runs gofmt, vet, the full suite with `-race` against a PostgreSQL 16 service container,
+and a build on every push and pull request. The E2E harness uses mock servers for the feed,
+image, model and Telegram API — it never contacts a real provider.
 
-```bash
-export NEWS_PLATFORM_TEST_DATABASE_URL='postgres://news:news@127.0.0.1:5432/newsplatform_test?sslmode=disable'
-go test -count=1 -p 1 ./...
-```
-
-CI (`.github/workflows/ci.yml`) runs gofmt, vet, `go test -race` against a
-PostgreSQL 16 service container, and a build on every push and pull request.
-
-## Section scope
-
-The platform publishes three domains (حوزه), each with its own subcategories:
-
-| domain | slug | subcategories |
-|---|---|---|
-| کامپیوتر و فناوری | `tech` | `tech-ai`, `tech-hardware`, `tech-software`, `tech-dev`, `tech-devices`, `tech-security` |
-| سلامت و سبک زندگی | `health` | `health-nutrition`, `health-food-safety`, `health-cooking`, `health-fitness`, `health-medical`, `health-lifestyle` |
-| ابزارها و اکوسیستم‌های شغلی | `work` | `work-discovery`, `work-packages`, `work-management`, `work-automation`, `work-os`, `work-design`, `work-trends` |
-
-Migration 022 installs this tree; `TREE` in `internal/webui/web/static/site.js` mirrors it and
-must be updated together with any SQL change. Every article page and every
-Telegram post ends with the source name and the subcategory it belongs to.
-
-## Source registry
-
-Migration 023 installs the v2 specialist directory: **227 sources** across the
-19 subcategories. A source is stored for every directory entry but only
-**enabled** when a live RSS/Atom feed was verified (59 sources at the time of
-the reset). Feeds are discovered from the site's own
-`<link rel="alternate" type="application/rss+xml">` tag or from the endpoint
-recorded in the registry — never guessed — and accepted only when the body
-parses as RSS/Atom with at least one item. Sources without a verified feed stay
-`enabled=false` with `config->>'collector'` unset, so the scheduler never polls
-an unproven endpoint.
-
-To enable a source later: confirm the feed, then
-`UPDATE sources SET enabled=true, config = config || '{"feed_url":"...","collector":"rss"}' WHERE slug='...'`
-and insert a `collector_schedules` row (or let the next migration do it).
-
-## Admin API
-
-Every mutating `/api/v1` route (collector runs, content generate/approve,
-publish enqueue, admin delete/toggle/retry) requires the shared token from
-`ADMIN_TOKEN`, sent as `X-Admin-Token: <token>` or `Authorization: Bearer <token>`.
-The guard **fails closed**: with `ADMIN_TOKEN` unset every write returns 503.
-Public reads and the contact-form ticket endpoint stay anonymous. The admin UI
-(`/admin`) asks for the token once and stores it in `localStorage`.
-
-## Telegram transport
-
-Telegram is unreachable directly from the deployment network, so all Telegram
-traffic is routed through a SOCKS5 proxy configured with `TELEGRAM_PROXY_URL`
-(default `socks5://10.39.99.1:9150`, the host Tor with a Snowflake bridge).
-RSS, media and AI-provider traffic stay on the direct path. The Telegram client
-timeout is 90s to tolerate the proxy's throughput.
-
-## Retention & maintenance
-
-Under unattended running the pipeline keeps collecting; the retention pruner
-(`internal/retention`) caps stored articles per source and deletes their
-outputs, jobs, images, media files on disk, and aged run/attempt history.
-Configure via `.env`:
+## Project layout
 
 ```
-RETENTION_MAX_ARTICLES_PER_SOURCE=300   # newest-N cap per source; 0 = off
-RETENTION_RUNS_AGE=744h                 # collector_runs history window (0 = keep all)
-RETENTION_ATTEMPTS_AGE=744h             # publish_attempts history window (0 = keep all)
-RETENTION_INTERVAL=1h                   # prune cadence
+cmd/server/            entrypoint, wiring, startup resilience
+internal/collector/    source adapters, registry, scheduler, run pipeline
+internal/content/      profiles, prompts, providers, generation workflow
+internal/media/        SSRF policy, validation, normalization, storage
+internal/publisher/    queue store and the publishing worker
+internal/automation/   the driver that ties collect → generate → publish → redrive
+internal/api/http/     public and admin HTTP surface
+internal/webui/        embedded site (go:embed)
+internal/retention/    pruning and the orphan-media sweep
+internal/health/       the health surface
+deploy/                systemd units, start wrapper, install guide
+docs/                  architecture, operations, testing notes
 ```
 
-## E2E verification
+## Documentation
 
-The PostgreSQL E2E harness is opt-in and must point at a disposable database:
+- [Architecture](docs/architecture/README.md) — layering, vertical slice, decisions
+- [Operations](docs/operations/reliability.md) — failure modes and what the system does
+- [E2E runbook](docs/operations/e2e-runbook.md) — verifying a deployment end to end
+- [Source contract](docs/collectors/source-contract.md) — what a source must provide
+- [CHANGELOG](CHANGELOG.md)
 
-```bash
-export NEWS_PLATFORM_TEST_DATABASE_URL='postgres://...'
-make e2e            # go test -race -p 1 ./...  (needs the DSN above)
-```
+## License
 
-The harness uses mock HTTP servers for the source feed, source image, AI provider, and Telegram API. It does not contact real external providers.
+MIT — see [LICENSE](LICENSE).

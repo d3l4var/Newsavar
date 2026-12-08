@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="300" viewBox="0 0 1280 300" role="img" aria-label="Newsavar — Persian news, collected and rewritten">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#F7EFDD"/>
+      <stop offset="100%" stop-color="#EFE6D2"/>
+    </linearGradient>
+  </defs>
+  <rect width="1280" height="300" fill="url(#bg)"/>
+  <rect x="0" y="0" width="1280" height="6" fill="#B08A52"/>
+
+  <!-- pipeline glyph: three nodes joined by a line -->
+  <g stroke="#B08A52" stroke-width="3" fill="none" opacity="0.9">
+    <line x1="905" y1="150" x2="1000" y2="150"/>
+    <line x1="1060" y1="150" x2="1155" y2="150"/>
+  </g>
+  <g fill="#1A1F2A">
+    <circle cx="880" cy="150" r="26"/>
+    <circle cx="1030" cy="150" r="26"/>
+    <circle cx="1180" cy="150" r="26"/>
+  </g>
+  <g fill="#F7EFDD" font-family="ui-sans-serif, system-ui, sans-serif" font-size="20" font-weight="600" text-anchor="middle">
+    <text x="880" y="157">RSS</text>
+    <text x="1030" y="157">AI</text>
+    <text x="1180" y="157">TG</text>
+  </g>
+
+  <text x="80" y="140" font-family="Georgia, 'Times New Roman', serif" font-size="86" font-weight="700" fill="#1A1F2A" letter-spacing="-1">Newsavar</text>
+  <rect x="82" y="162" width="120" height="5" fill="#B08A52"/>
+  <text x="80" y="212" font-family="ui-sans-serif, system-ui, sans-serif" font-size="26" fill="#434A55">Persian news, collected and rewritten</text>
+  <text x="80" y="250" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" fill="#767D8A">Go · PostgreSQL · single binary · low resource</text>
+</svg>
